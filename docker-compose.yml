@@ -1,0 +1,51 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: kureban-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DATABASE_USER:-kureban}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-kureban}
+      POSTGRES_DB: ${DATABASE_NAME:-kureban}
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - kureban_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  api:
+    build:
+      context: .
+      target: development
+    container_name: kureban-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      API_PREFIX: ${API_PREFIX:-api}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      DATABASE_HOST: db
+      DATABASE_PORT: 5432
+      DATABASE_USER: ${DATABASE_USER:-kureban}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:-kureban}
+      DATABASE_NAME: ${DATABASE_NAME:-kureban}
+      DATABASE_SSL: 'false'
+      DATABASE_LOGGING: ${DATABASE_LOGGING:-false}
+    ports:
+      - '${PORT:-3000}:3000'
+    volumes:
+      # Live source reload; the image's node_modules stay inside the container.
+      - ./src:/app/src
+      - ./test:/app/test
+      - /app/node_modules
+
+volumes:
+  kureban_pgdata:
