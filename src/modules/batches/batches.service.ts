@@ -9,6 +9,7 @@ import { DataSource, Repository } from 'typeorm';
 import { isUniqueViolation } from '../../common/database-errors';
 import { dateOnlyToUtcDate } from '../../common/date-only';
 import { buildPage, Page } from '../../common/pagination';
+import { rejectNullFields } from '../../common/patch-fields';
 import { roundKg } from '../inventory/inventory-quantity';
 import { InventoryTransaction } from '../inventory/entities/inventory-transaction.entity';
 import { InventoryTransactionType } from '../inventory/enums/inventory-transaction-type.enum';
@@ -123,8 +124,9 @@ export class BatchesService {
     }
 
     const [items, total] = await qb
-      .orderBy('batch.received_at', 'DESC')
-      .addOrderBy('batch.batch_number', 'ASC')
+      // TypeORM resolves order-by paths through entity metadata, not column names.
+      .orderBy('batch.receivedAt', 'DESC')
+      .addOrderBy('batch.batchNumber', 'ASC')
       .skip(query.skip)
       .take(query.limit)
       .getManyAndCount();
@@ -163,7 +165,10 @@ export class BatchesService {
       });
     }
 
+    rejectNullFields(dto, ['batchNumber', 'receivedAt', 'status']);
+
     if (dto.batchNumber !== undefined) batch.batchNumber = dto.batchNumber;
+    // supplierName and notes are nullable: null clears them, like an empty string.
     if (dto.supplierName !== undefined) batch.supplierName = dto.supplierName?.trim() || null;
     if (dto.receivedAt !== undefined) batch.receivedAt = dto.receivedAt;
     if (dto.notes !== undefined) batch.notes = dto.notes?.trim() || null;

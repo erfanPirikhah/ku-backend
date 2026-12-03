@@ -10,8 +10,10 @@ import {
   Max,
   MaxLength,
   Min,
+  Validate,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
+import { IsNotFutureDateConstraint } from '../../../common/validators/is-not-future-date.constraint';
 import { InventoryTransactionType } from '../enums/inventory-transaction-type.enum';
 
 const trim = ({ value }: { value: unknown }): unknown =>
@@ -34,9 +36,12 @@ export class CreateInventoryTransactionDto {
   @Max(1000000000)
   quantityKg: number;
 
-  @ApiPropertyOptional({ description: 'ISO 8601 date/time, defaults to now' })
+  @ApiPropertyOptional({
+    description: 'ISO 8601 date/time, defaults to now; may be backdated but not future-dated',
+  })
   @IsOptional()
   @IsDateString()
+  @Validate(IsNotFutureDateConstraint)
   occurredAt?: string;
 
   @ApiProperty({ description: 'Reason or description of the movement', maxLength: 500 })

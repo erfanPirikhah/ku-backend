@@ -3,7 +3,7 @@
 This file is the single source of truth for the project. It is updated at the end of every
 development stage; completed-stage information and decisions are kept, not removed.
 
-Last updated: 2026-11-30 (Stage 2 complete)
+Last updated: 2026-12-03 (Stage 3.3 independent audit of the Stage 3.2 remediation)
 
 ---
 
@@ -52,11 +52,121 @@ No authentication, no authorization, no message broker, no Redis, no AI.
 
 ## 3. Current development stage
 
-**Stage 2 — Raw material and inventory management: COMPLETE. Awaiting approval for Stage 3.**
+**Stage 3 — Grades, chemical elements, furnaces and calculation parameters: COMPLETE and
+APPROVED_WITH_NON_BLOCKING_ISSUES by the independent Stage 3.1 audit (2026-12-03); its non-blocking
+findings were remediated in Stage 3.2 (2026-12-03). Ready for the project owner to mark complete.
+Stage 2 is complete and verified by the Stage 2.2 code review.**
+
+Change sets in the working tree: Stage 2.1 (B1–B5 fixes, reviewed), Stage 3 (configuration
+modules) and Stage 3.2 (audit remediation). Stage 3 and Stage 3.2 did not change Stage 1 or Stage 2
+business behaviour.
 
 Stage 1 (infrastructure) is complete and unchanged; Stage 2 adds raw materials, material
 categories, batches, chemical analyses and the inventory ledger. No metallurgical calculation,
 melting order, furnace, quantometer-for-melts or correction logic exists yet.
+
+### Stage 2 audit (2026-12-03)
+
+An independent audit of the Stage 2 implementation was performed against an isolated database; the
+full report is [`STAGE_2_AUDIT.md`](./STAGE_2_AUDIT.md). Result: **READY_AFTER_MINOR_FIXES** — the
+inventory ledger, concurrency control, validation and schema were verified, but one P1 defect
+(`GET /api/materials/:id/batches` returns 500), three P2 defects and one documented policy mismatch
+must be fixed. The Stage 2 completion status above is unchanged pending those fixes.
+
+### Stage 2.1 fixes (2026-12-03)
+
+The audit findings B1–B5 were fixed in a contained change set; the report is
+[`STAGE_2_1_FIXES.md`](./STAGE_2_1_FIXES.md). Batch listing now works, explicit `null` in PATCH
+returns 400, `inventory_transactions.reference_code` is widened to `varchar(80)` by a new migration,
+the adjustment policy follows §10 rule 11, and future `occurredAt` values are rejected. Build, unit
+tests, E2E (18/18), migration up/down and 78 live API checks all pass. The audit verdict is now
+**READY_FOR_APPROVAL**; Stage 2 approval and any Stage 3 work remain with the project owner.
+
+### Stage 2.2 independent code review (2026-12-03)
+
+An independent source-level review re-verified Stage 2 and the B1–B5 fixes against the code, the
+schema and a live instance; the report is
+[`STAGE_2_2_CODE_REVIEW.md`](./STAGE_2_2_CODE_REVIEW.md). Build, unit tests (15), E2E (18), fresh-database
+migrations, migration up/down, 97 live HTTP assertions, concurrency and SQL integrity checks all pass,
+and the Docker image now builds for both the `development` and `runtime` targets (the previously
+unverified item). Final result: **APPROVED_WITH_NON_BLOCKING_ISSUES** — Stage 2 and Stage 2.1 are
+verified, and **Stage 2 is ready to be marked complete by the project owner**. The only open items are
+the non-blocking B6 (untyped Swagger success responses) and R1 (migrations are applied manually and
+health is not schema-aware). Stage 3 was not started.
+
+### Stage 3 implementation (2026-12-03)
+
+Stage 3 added four configuration modules, the report is [`STAGE_3_REPORT.md`](./STAGE_3_REPORT.md):
+
+1. **Grades** — `grades` table (unique upper-case code, name, nullable description, active flag),
+   CRUD with deactivation instead of hard delete. The migration seeds **only** the GG25 identity
+   (code, name, description); no chemical limit is seeded or assumed.
+2. **Chemical elements** — `chemical_elements` table (unique upper-case 1–3 letter symbol, name,
+   description, active flag). The element list is not seeded and not restricted to a fixed set.
+3. **Grade composition limits** — `grade_element_limits` with nullable minimum/maximum/target
+   percentages (`numeric(8,4)`), unique per (grade, element), range/relationship CHECK constraints,
+   and an "at least one bound" constraint. A missing bound stays `NULL`; a deleted row means the
+   element is unconfigured.
+4. **Furnaces** — `furnaces` table (unique upper-case code, `numeric(14,3)` nominal capacity with
+   `> 0`, description, active flag); deactivation only.
+5. **Calculation parameters** — `calculation_parameters` table storing configuration only
+   (`numeric_value numeric(18,6) NOT NULL`, optional unit, optional grade/furnace scope). Code
+   uniqueness is enforced per scope by a unique expression index that treats `NULL` as its own scope.
+
+No metallurgical calculation, melting order, charge calculation, correction formula or reporting
+endpoint exists; Stage 4 was not started. Stage 1 and Stage 2 behaviour is unchanged by Stage 3.
+
+### Stage 3.1 independent code review (2026-12-03)
+
+An independent audit of Stage 3 was performed against the actual source, an isolated database and a live
+API; the report is [`STAGE_3_1_CODE_REVIEW.md`](./STAGE_3_1_CODE_REVIEW.md). Build, 23 unit tests,
+25 E2E tests, fresh-database migrations, migration revert/re-apply, 110+ live HTTP assertions,
+concurrency races and both Docker image targets passed, and the main `kureban` database remained
+untouched. Result: **APPROVED_WITH_NON_BLOCKING_ISSUES** — no P0/P1/P2 defect, three P3
+documentation/defence-in-depth findings (generic Swagger response schemas and undocumented 4xx
+responses; no upper-case CHECK on `calculation_parameters.code`; report wording about the uncommitted
+Stage 2.1 change set) and several documented INFO observations. Stage 3 is ready for the project owner
+to mark complete; Stage 4 was not started.
+
+### Stage 3.2 audit remediation (2026-12-03)
+
+The non-blocking findings from the Stage 3.1 audit were resolved in a contained change set; the
+report is [`STAGE_3_2_REMEDIATION_REPORT.md`](./STAGE_3_2_REMEDIATION_REPORT.md).
+
+1. **F-01 — Swagger responses.** Every Stage 3 operation now documents a concrete success schema
+   (the `{ success, data }` envelope; `data.items` + `data.meta` for lists; the
+   `{ id, deleted }` payload for limit deletion) and its 400/404/409 error responses using the real
+   error shape. Response schemas are documentation-only classes; the API payloads are unchanged.
+2. **F-02 — parameter code CHECK.** New migration
+   `AddCalculationParameterCodeConstraint1764550000003` adds
+   `ck_calculation_parameters_code_upper` (`code = upper(code)`). The original Stage 3 migration
+   is untouched and the scoped uniqueness index is unchanged.
+3. **F-03 — documentation accuracy.** `STAGE_3_REPORT.md` now states that the working tree also
+   contains the uncommitted, independently reviewed Stage 2.1 fix set and that Stage 3 itself did
+   not modify Stage 1/2 behaviour.
+4. **I-01 — inactive element policy.** Recorded below and in §18 as an unresolved foundry
+   decision; behaviour was not changed.
+5. **I-06 — PATCH coverage.** Six PATCH permutations added to the Stage 3 E2E suite.
+
+Verification: `npm run build` exit 0; `npm test` 4 suites / 23 tests; `npm run test:e2e` 3
+suites / 26 tests; migration up/revert/up on the isolated `kureban_stage3_2_test` database; direct
+SQL shows lower-case codes rejected and upper-case accepted; both Docker image targets build.
+Stage 4 was not started.
+
+### Stage 3.3 independent audit (2026-12-03)
+
+An independent audit of the Stage 3.2 remediation re-checked every finding against the source, a
+freshly migrated isolated database (`kureban_stage3_3_audit_test`), a live instance of the built API
+and the Docker images; the report is [`STAGE_3_3_INDEPENDENT_AUDIT.md`](./STAGE_3_3_INDEPENDENT_AUDIT.md).
+
+Result: **APPROVED_WITH_NON_BLOCKING_ISSUES**. F-02, F-03, I-01 and I-06 are resolved. F-01 is
+**partially resolved**: the envelope, list, delete, nullable and error documentation is in place and
+matches live payloads on every single-resource route, but two contract-only defects remain —
+`ApiErrorResponseDto.error.details` references an unregistered `ApiErrorDetailDto` schema (dangling
+`$ref`, P2), and the element-limit list is documented as `data: { items }` while the endpoint returns
+`data: [ ... ]` (P3, known issue 25). No P0/P1 defect, no runtime regression, no Stage 1/2/3 behaviour
+change and no Stage 4 work was found; both defects are confined to the generated OpenAPI document.
+They should be fixed before the document is used to generate clients. Stage 4 was not started.
 
 ### Scope note (2026-11-30)
 
@@ -135,18 +245,22 @@ kur/
 │   │   ├── date-only.ts                # YYYY-MM-DD parsing/validation helpers
 │   │   ├── numeric.transformer.ts      # numeric columns <-> numbers
 │   │   ├── pagination.ts               # { items, meta }
+│   │   ├── patch-fields.ts             # PATCH null rejection helper
 │   │   ├── rounding.ts                 # kg (3 dp) / percent (4 dp) rounding
 │   │   ├── dto/pagination-query.dto.ts
 │   │   ├── filters/http-exception.filter.ts
 │   │   ├── interceptors/response.interceptor.ts
-│   │   └── validators/is-date-only.constraint.ts
+│   │   └── validators/
+│   │       ├── is-date-only.constraint.ts
+│   │       └── is-not-future-date.constraint.ts
 │   ├── config/
 │   │   ├── environment.ts
 │   │   └── environment.spec.ts
 │   ├── database/
 │   │   ├── database-options.ts
 │   │   ├── data-source.ts              # TypeORM CLI entry point
-│   │   └── migrations/1764550000000-InitialMaterialsInventorySchema.ts
+│   │   ├── migrations/1764550000000-InitialMaterialsInventorySchema.ts
+│   │   └── migrations/1764550000001-WidenInventoryTransactionReferenceCode.ts
 │   └── modules/
 │       ├── health/
 │       │   ├── health.controller.ts
@@ -188,9 +302,40 @@ kur/
 │           ├── batch-inventory.controller.ts
 │           ├── inventory-summary.controller.ts
 │           └── inventory.module.ts
+│       ├── chemical-elements/
+│       │   ├── entities/chemical-element.entity.ts
+│       │   ├── dto/chemical-element.dto.ts
+│       │   ├── chemical-elements.service.ts
+│       │   ├── chemical-elements.controller.ts
+│       │   └── chemical-elements.module.ts
+│       ├── grades/
+│       │   ├── entities/grade.entity.ts
+│       │   ├── entities/grade-element-limit.entity.ts
+│       │   ├── dto/grade.dto.ts
+│       │   ├── dto/grade-element-limit.dto.ts
+│       │   ├── composition-limits.ts      # pure limit validation + spec
+│       │   ├── grade-element-limit-response.ts # response mapper (no cycles)
+│       │   ├── grades.service.ts
+│       │   ├── grades.controller.ts
+│       │   ├── grade-element-limits.service.ts
+│       │   ├── grade-element-limits.controller.ts
+│       │   └── grades.module.ts
+│       ├── furnaces/
+│       │   ├── entities/furnace.entity.ts
+│       │   ├── dto/furnace.dto.ts
+│       │   ├── furnaces.service.ts
+│       │   ├── furnaces.controller.ts
+│       │   └── furnaces.module.ts
+│       └── calculation-parameters/
+│           ├── entities/calculation-parameter.entity.ts
+│           ├── dto/calculation-parameter.dto.ts
+│           ├── calculation-parameters.service.ts
+│           ├── calculation-parameters.controller.ts
+│           └── calculation-parameters.module.ts
 └── test/
     ├── app.e2e-spec.ts                 # infrastructure (Stage 1)
     ├── materials-inventory.e2e-spec.ts # Stage 2 domain
+    ├── configuration.e2e-spec.ts        # Stage 3 domain
     └── jest-e2e.json
 ```
 
@@ -205,6 +350,9 @@ kur/
 | `material_categories` | 1 → N `raw_materials` (category is required) |
 | `raw_materials` | 1 → N `material_batches` |
 | `material_batches` | 1 → N `chemical_analyses`, 1 → N `inventory_transactions` |
+| `grades` | 1 → N `grade_element_limits`, 1 → N `calculation_parameters` |
+| `chemical_elements` | 1 → N `grade_element_limits` |
+| `furnaces` | 1 → N `calculation_parameters` |
 
 ### `material_categories`
 
@@ -246,12 +394,56 @@ kur/
 
 `id` uuid PK, `batch_id` uuid NOT NULL (FK, `ON DELETE RESTRICT`), `type` varchar(16),
 `quantity_kg` **numeric(14,3)**, `occurred_at` timestamptz, `reason` varchar(500),
-`reference_code` varchar(64) NULL, `created_at` timestamptz.
+`reference_code` varchar(80) NULL, `created_at` timestamptz.
 
 - CHECK type ∈ `IN`, `OUT`, `ADJUSTMENT`.
 - CHECK `(IN and quantity > 0) OR (OUT and quantity > 0) OR (ADJUSTMENT and quantity <> 0)`.
 - Index `(batch_id, occurred_at)`.
 - Append-only through the API (no update/delete endpoints).
+
+### `grades` (Stage 3)
+
+`id` uuid PK, `name` varchar(160), `code` varchar(40) unique and upper-case (CHECK),
+`description` text NULL, `is_active` boolean, timestamps. Only the GG25 identity is seeded.
+
+### `chemical_elements` (Stage 3)
+
+`id` uuid PK, `name` varchar(120), `symbol` varchar(8) unique and upper-case,
+`description` text NULL, `is_active` boolean, timestamps.
+CHECK `symbol ~ '^[A-Z]{1,3}$'` — format only, **no fixed element list**.
+
+### `grade_element_limits` (Stage 3)
+
+`id` uuid PK, `grade_id` uuid NOT NULL (FK, `ON DELETE RESTRICT`), `chemical_element_id` uuid
+NOT NULL (FK, `ON DELETE RESTRICT`), `minimum_percentage` / `maximum_percentage` /
+`target_percentage` **numeric(8,4) NULL** (all three may be absent independently except at least
+one), `notes` text NULL, timestamps.
+
+- Unique `(grade_id, chemical_element_id)`.
+- CHECKs: each bound in 0–100; `min <= max`; `target >= min`; `target <= max`; and at least one of
+  the three bounds is not NULL (an all-NULL row would look configured while specifying nothing).
+- Index on `chemical_element_id`.
+
+### `furnaces` (Stage 3)
+
+`id` uuid PK, `name` varchar(160), `code` varchar(40) unique and upper-case,
+`nominal_capacity_kg` **numeric(14,3)**, `description` text NULL, `is_active` boolean, timestamps.
+CHECK capacity `> 0`. No furnace-specific technical parameters were added.
+
+### `calculation_parameters` (Stage 3)
+
+`id` uuid PK, `code` varchar(80), `name` varchar(160), `numeric_value` **numeric(18,6) NOT NULL**,
+`unit` varchar(32) NULL, `description` text NULL, `is_active` boolean, `grade_id` uuid NULL (FK,
+`ON DELETE RESTRICT`), `furnace_id` uuid NULL (FK, `ON DELETE RESTRICT`), timestamps.
+
+- Unique **expression** index `(code, COALESCE(grade_id, zero-uuid), COALESCE(furnace_id,
+  zero-uuid))`: PostgreSQL treats NULLs as distinct in unique indexes, so the sentinel maps "no
+  scope" to its own scope value. A code is therefore unique per (grade, furnace) scope.
+- Indexes on `grade_id` and `furnace_id`.
+- `numeric_value` is NOT NULL: a parameter without a value is never created, so a missing value can
+  never be read as zero.
+- CHECK `ck_calculation_parameters_code_upper` (`code = upper(code)`) — Stage 3.2, added by a
+  separate migration (the Stage 3 migration was not edited).
 
 No floating-point columns are used for stored quantities or percentages.
 
@@ -264,6 +456,21 @@ No floating-point columns are used for stored quantities or percentages.
 - Creates the five domain tables, foreign keys, CHECK constraints, unique constraints and indexes
   listed above, in dependency order.
 - `down()` drops the tables in reverse order; verified (`migration:revert` removed all five tables).
+- File: `src/database/migrations/1764550000001-WidenInventoryTransactionReferenceCode.ts`
+  (`WidenInventoryTransactionReferenceCode1764550000001`) — Stage 2.1. Widens
+  `inventory_transactions.reference_code` from `varchar(64)` to `varchar(80)` so an 80-character
+  batch number can be stored as the opening-inventory reference. Existing values are preserved;
+  `down()` narrows the column back to 64 (this fails if 65–80 character values exist, as expected).
+- File: `src/database/migrations/1764550000003-AddCalculationParameterCodeConstraint.ts`
+  (`AddCalculationParameterCodeConstraint1764550000003`) — Stage 3.2. Adds the
+  `ck_calculation_parameters_code_upper` CHECK; `down()` removes only that constraint. Does not
+  edit migration 0002 and does not change the scoped uniqueness index.
+- File: `src/database/migrations/1764550000002-GradeChemicalFurnaceConfiguration.ts`
+  (`GradeChemicalFurnaceConfiguration1764550000002`) — Stage 3. Creates `grades`,
+  `chemical_elements`, `furnaces`, `grade_element_limits` and `calculation_parameters` with their
+  constraints and indexes, then seeds only the GG25 grade identity (`ON CONFLICT (code) DO NOTHING`).
+  `down()` drops the five tables; the seed disappears with `grades`. Verified on a fresh database,
+  and `up` → `revert` → `up` on an existing Stage 2 schema.
 - `src/database/data-source.ts` is the **single** exported `DataSource` (the CLI rejects files with
   more than one export). It reads `.env` through `dotenv/config` and reuses the application's
   environment validation and `buildDataSourceOptions`.
@@ -314,6 +521,31 @@ existing envelope.
 | GET | `/api/batches/:batchId/inventory-transactions` | Ledger history (filters: type, from, to) |
 | POST | `/api/batches/:batchId/inventory-transactions` | Post IN / OUT / ADJUSTMENT |
 | GET | `/api/inventory/summary` | Inventory grouped by raw material and status |
+| POST | `/api/grades` | Create a grade (identity only) |
+| GET | `/api/grades` | List grades (filters: `isActive`, `search`, pagination) |
+| GET | `/api/grades/:id` | Retrieve a grade **with** its configured composition limits |
+| PATCH | `/api/grades/:id` | Update a grade |
+| DELETE | `/api/grades/:id` | Deactivate a grade (no hard delete) |
+| POST | `/api/grades/:gradeId/element-limits` | Configure a composition limit |
+| GET | `/api/grades/:gradeId/element-limits` | List configured limits |
+| GET | `/api/grades/:gradeId/element-limits/:id` | Retrieve one limit |
+| PATCH | `/api/grades/:gradeId/element-limits/:id` | Update a limit (`null` clears a bound) |
+| DELETE | `/api/grades/:gradeId/element-limits/:id` | Delete a limit (element unconfigured) |
+| POST | `/api/chemical-elements` | Create a chemical element |
+| GET | `/api/chemical-elements` | List elements (filters: `isActive`, `search`, pagination) |
+| GET | `/api/chemical-elements/:id` | Retrieve an element |
+| PATCH | `/api/chemical-elements/:id` | Update an element |
+| DELETE | `/api/chemical-elements/:id` | Deactivate an element |
+| POST | `/api/furnaces` | Create a furnace |
+| GET | `/api/furnaces` | List furnaces (filters: `isActive`, `search`, pagination) |
+| GET | `/api/furnaces/:id` | Retrieve a furnace |
+| PATCH | `/api/furnaces/:id` | Update a furnace |
+| DELETE | `/api/furnaces/:id` | Deactivate a furnace |
+| POST | `/api/calculation-parameters` | Store a calculation parameter |
+| GET | `/api/calculation-parameters` | List parameters (filters: `code`, `isActive`, `gradeId`, `furnaceId`, `search`, pagination) |
+| GET | `/api/calculation-parameters/:id` | Retrieve a parameter |
+| PATCH | `/api/calculation-parameters/:id` | Update a parameter |
+| DELETE | `/api/calculation-parameters/:id` | Deactivate a parameter |
 
 ### Example — create a material
 
@@ -417,6 +649,17 @@ Materials with no batches are included with zero quantities.
 | `INVALID_QUANTITY` | 400 | IN/OUT not positive, or ADJUSTMENT zero |
 | `INSUFFICIENT_INVENTORY` | 409 | Movement would make the balance negative |
 | `BATCH_NOT_APPROVED` | 409 | OUT / negative ADJUSTMENT on a non-approved batch |
+| `GRADE_CODE_TAKEN` | 409 | Duplicate grade code (Stage 3) |
+| `GRADE_NOT_FOUND` | 404 | Unknown grade (Stage 3) |
+| `GRADE_ELEMENT_LIMIT_EXISTS` | 409 | The grade already has a limit for that element (Stage 3) |
+| `GRADE_ELEMENT_LIMIT_NOT_FOUND` | 404 | Unknown limit for that grade (Stage 3) |
+| `INVALID_COMPOSITION_LIMIT` | 400 | Composition bounds inconsistent or empty (Stage 3) |
+| `CHEMICAL_ELEMENT_SYMBOL_TAKEN` | 409 | Duplicate element symbol (Stage 3) |
+| `CHEMICAL_ELEMENT_NOT_FOUND` | 404 | Unknown chemical element (Stage 3) |
+| `FURNACE_CODE_TAKEN` | 409 | Duplicate furnace code (Stage 3) |
+| `FURNACE_NOT_FOUND` | 404 | Unknown furnace (Stage 3) |
+| `CALCULATION_PARAMETER_CODE_TAKEN` | 409 | Duplicate code within the grade/furnace scope (Stage 3) |
+| `CALCULATION_PARAMETER_NOT_FOUND` | 404 | Unknown calculation parameter (Stage 3) |
 | `BAD_REQUEST` | 400 | Validation failure (`error.details[]`) |
 | `NOT_FOUND` | 404 | Unknown route |
 
@@ -470,7 +713,7 @@ Materials with no batches are included with zero quantities.
 | Analysis `source` | enum `SUPPLIER_CERTIFICATE` / `LABORATORY` / `MANUAL_ENTRY` / `OTHER` |
 | Transaction `type` | enum `IN` / `OUT` / `ADJUSTMENT` |
 | Transaction `quantityKg` | ≤ 3 decimals, ±1 000 000 000; sign rules per type (§10) |
-| Transaction `occurredAt` | optional ISO 8601, defaults to now |
+| Transaction `occurredAt` | optional ISO 8601, defaults to now; not later than the server time (backdating allowed) |
 | Transaction `reason` | required, 1–500 chars |
 | `referenceCode` | optional, ≤ 64 chars |
 | `page` / `limit` | integers; page ≥ 1, limit 1–100 (default 20) |
@@ -601,6 +844,85 @@ E2E notes: the domain suite truncates its tables between tests and refuses to ru
 | `docker compose config` | Passed |
 | `docker build` / full Compose run | **Not verified** — container registry still returns 403 here |
 
+### Stage 2.1 (2026-12-03) — audit fixes B1–B5
+
+| Check | Result |
+| --- | --- |
+| `npm run build` | **Passed** (exit 0) |
+| Unit tests (`npm test`) | **3 suites / 15 tests passed** |
+| E2E tests (`npm run test:e2e`, isolated `kureban_test`) | **2 suites / 18 tests passed** (5 new regression tests) |
+| Fresh-database migrations | **Passed** — both migrations applied, `migration:show` lists 1 and 2 |
+| Migration up/down | **Passed** — `reference_code` 80 after `up`, 64 after `revert`, 6 tables → 1 table after both reverts |
+| Batch listing `GET /api/materials/:id/batches` | 200 with no filter, status filter, search and pagination |
+| PATCH with explicit `null` | 400 `BAD_REQUEST` for categories, materials and batches; omitted fields still optional |
+| 80-character batch number | 201, opening ledger `referenceCode` stored in full |
+| Adjustment policy | `IN` and positive `ADJUSTMENT` allowed in every status; `OUT` and negative `ADJUSTMENT` only on `APPROVED` |
+| Future `occurredAt` | 400 with a validation message; past and current timestamps accepted |
+| Live API audit | **78/78 checks pass** (the previous 66/73 suite, extended) |
+| SQL integrity (test DB) | 0 negative balances, 0 ledger mismatches, 0 orphans, 0 batches missing an opening entry |
+| Concurrency (`OUT 60` twice from 100) | One 201, one 409, balance 40, ledger consistent |
+| Main `kureban` database | Untouched: 0 domain rows, 1 migration recorded |
+| `docker build` / full Compose run | **Not verified** — container registry still returns 403 here |
+
+### Stage 3 (2026-12-03) — configuration modules
+
+| Check | Result |
+| --- | --- |
+| `npm run build` | **Passed** (exit 0) |
+| Unit tests (`npm test`) | **4 suites / 23 tests passed** (8 new composition-limit tests) |
+| E2E tests (`npm run test:e2e`, isolated `kureban_stage3_test`) | **3 suites / 25 tests passed** (Stage 1 + Stage 2 18 unchanged, 7 new Stage 3) |
+| Fresh-database migrations | **Passed** — 0000, 0001, 0002 applied; GG25 seeded with **0** composition limits |
+| Migration up → revert → up on existing schema | **Passed** — revert left exactly the Stage 2 tables |
+| Database constraints (direct SQL) | **Passed** — duplicate grade code, `min > max`, all-NULL limit, unknown-grade FK, zero capacity and missing parameter value are all rejected by PostgreSQL |
+| Scoped parameter uniqueness | Duplicate global code 409; same code per grade accepted; scope cleared with `null` |
+| Grade detail after limit deletion | The deleted element is **absent** (unconfigured), not reported as zero |
+| Swagger | All 10 Stage 3 paths documented; `/api/grades` GET+POST, `/api/grades/{id}` GET+PATCH+DELETE |
+| `docker build` (runtime target) | **Passed** (exit 0) |
+| `docker build --target development` | **Passed** (exit 0) |
+| Main `kureban` database | Untouched by this stage's verification (all runs used `_test` databases) |
+| Live API audit (`kureban_stage3_audit_test`) | **Passed** — 110+ assertions, 0 server errors; invalid bodies, explicit `null`, invalid UUIDs, unknown IDs, duplicates, pagination, search, filters and deactivations behave as specified |
+| Concurrency (8-way duplicate races, racing limit PATCHes) | **Passed** — 1 success + 7×409 per race, 0×500; 0 invalid composition-limit rows after 10 racing pairs |
+| Inactive references | **Verified** — deactivated grade/furnace/element still usable for configuration writes; only grade/furnace documented |
+| Docker container startup | **Passed** — runtime and development images both start on the isolated DB; health 200, `/api/grades` 200, `/api/docs-json` 200 |
+| Production migration CLI (`migration:show` in image) | **Passed** — all three migrations listed as executed |
+| Stage 3 independent audit verdict | **APPROVED_WITH_NON_BLOCKING_ISSUES** (P3/INFO only) |
+
+### Stage 3.2 (2026-12-03) — audit remediation
+
+| Check | Result |
+| --- | --- |
+| `npm run build` | **Passed** (exit 0) |
+| Unit tests (`npm test`) | **4 suites / 23 tests passed** |
+| E2E tests (`npm run test:e2e`, isolated `kureban_stage3_2_test`) | **3 suites / 26 tests passed** (1 new PATCH suite + extended constraint/Swagger tests) |
+| Migration 0003 up (fresh schema) | **Passed** — constraint present, existing rows valid |
+| Migration 0003 revert | **Passed** — only the new constraint removed |
+| Migration 0003 re-run | **Passed** — constraint restored, GG25 still exactly one row |
+| Direct SQL: lower-case / mixed-case parameter code | **Rejected** by `ck_calculation_parameters_code_upper` |
+| Direct SQL: upper-case parameter code | **Accepted** |
+| Swagger `/api/docs-json` | **Verified** — concrete success schemas (envelope, `items`/`meta`) and 400/404/409 responses on all Stage 3 operations |
+| Docker runtime build | **Passed** (exit 0) |
+| Docker development build | **Passed** (exit 0) |
+| Main `kureban` database | Inspected only; not migrated or modified |
+| Stage 4 | **Not started** |
+
+### Stage 3.3 (2026-12-03) — independent audit of the Stage 3.2 remediation
+
+| Check | Result |
+| --- | --- |
+| `npm run build` | **Passed** (exit 0) |
+| Unit tests (`npm test`) | **4 suites / 23 tests passed** |
+| E2E tests (`npm run test:e2e`, isolated `kureban_stage3_3_audit_test`) | **3 suites / 26 tests passed** |
+| Fresh migrations 0000→0003 | **Passed** — 11 tables, GG25 present once, no invented limits |
+| Migration 0003 up/revert/up | **Passed** — revert removes only the CHECK; uniqueness index and data retained |
+| Direct SQL: lower/mixed case rejected, upper case accepted | **Passed** |
+| Live API vs `/api/docs-json` | **50 of 52 assertions pass** — 2 contract defects (dangling `ApiErrorDetailDto` `$ref`; element-limit list documented as `{ items }` but returned as an array) |
+| Independent PATCH + direct-SQL row checks (I-06) | **24 of 24 assertions pass**, including rejected PATCH leaving the row byte-identical |
+| Docker runtime / development builds | **Passed** (exit 0) |
+| Runtime container startup on the isolated DB | **Passed** — healthy after 3 s, health `database: up`, `/api/grades` 200, `/api/docs-json` 200 |
+| Main `kureban` database | Unchanged (1 migration, 6 tables) |
+| Final decision | **APPROVED_WITH_NON_BLOCKING_ISSUES** — F-02/F-03/I-01/I-06 resolved, F-01 partially resolved |
+| Stage 4 | **Not started** |
+
 ### Stage 2 test coverage
 
 Unit:
@@ -622,6 +944,10 @@ E2E (`test/materials-inventory.e2e-spec.ts`):
 - Grouped inventory including a material with no batches.
 - Input validation (negative quantity, impossible date, unknown enum, extra property, code format).
 - Swagger paths for every Stage 2 endpoint.
+- Stage 2.1 regressions: batch listing with status filter, search and pagination (B1); explicit
+  `null` rejection in category/material/batch PATCH (B2); 80-character batch number and opening
+  reference (B3); adjustment policy across all four batch statuses (B4); backdated, current and
+  future transaction timestamps (B5).
 
 E2E infrastructure test (`test/app.e2e-spec.ts`) still passes unchanged.
 
@@ -687,7 +1013,7 @@ Stage numbering is indicative and requires approval before implementation.
 | --- | --- | --- |
 | 1 | Project infrastructure | Complete |
 | 2 | Raw materials, batches, analyses, inventory | Complete |
-| 3 | GG25 grade and furnace configuration | Awaiting approval |
+| 3 | GG25 grade, chemical elements, furnaces and calculation parameters | Complete — approved with non-blocking issues by the Stage 3.1 audit (2026-12-03), Stage 3.2 remediation, and the Stage 3.3 independent audit; ready to be marked complete |
 | 4 | Melting order management | Not started |
 | 5 | Initial charge calculation | Not started; needs approved model |
 | 6 | Manual spectrometer analysis entry for melts | Not started |
@@ -753,6 +1079,37 @@ Any calculation implemented before these are supplied and approved must be surfa
     covered by the parallel OUT test.
 15. **`DATABASE_SSL=true` accepts self-signed certificates** (`rejectUnauthorized: false`).
 16. **No rate limiting, request IDs or structured logging.**
+17. **Stage 3 deletions are API-level only.** Grades, elements, furnaces and parameters are
+    deactivated, but direct SQL could still delete them; composition-limit rows *are* deletable through
+    the API by design.
+18. **Inactive furnaces can still be referenced by a calculation parameter.** The "not available for
+    future melting orders" rule belongs to the future melting-order stage.
+19. **Scoped uniqueness relies on a `COALESCE` sentinel UUID** in an expression index because
+    PostgreSQL treats `NULL`s as distinct in unique indexes. It is a convention, not a semantic
+    constraint, and it cannot be expressed on the entity with TypeORM's `@Index`.
+20. **`GET /api/grades` omits composition limits** (the detail route returns them) to avoid a
+    one-to-many join under `take`, which can truncate related rows; limit lists are unpaginated.
+21. **Parameters accept a free-form numeric value with an optional unit.** Units, ranges and the set of
+    real parameters are not modelled; inactive grades may still receive new limits/parameters.
+22. **~~Stage 3 Swagger success responses are generic objects/arrays and no 4xx response is
+documented.~~ Resolved in Stage 3.2 (F-01).** Every Stage 3 operation now documents a concrete
+success schema (envelope, `items`/`meta`, delete payload) and its 400/404/409 responses. The
+request DTOs are unchanged.
+23. **~~`calculation_parameters.code` has no upper-case/format CHECK.~~ Resolved in Stage 3.2
+(F-02).** Migration 0003 adds `ck_calculation_parameters_code_upper`; the API already normalises
+codes, so no API behaviour changed.
+24. **Deactivated chemical elements can still receive composition limits** (verified). Inactive grades
+    and furnaces are documented; **Stage 3.2 recorded the element case as an unresolved foundry
+decision** (see the "Pending decisions" list below). Behaviour was not changed.
+25. **The element-limit list is documented as `{ items }` but returns an array** (Stage 3.3 audit,
+    NEW-02, P3). `GET /api/grades/{gradeId}/element-limits` returns `data: [ ... ]`; the Swagger
+    schema wraps it in `data: { items }`. The endpoint behaviour is intentional (unpaginated list,
+    known issue 20); only the generated contract is wrong. Not fixed by the audit.
+26. **The generated OpenAPI document contains an unresolvable `$ref`** (Stage 3.3 audit, NEW-01, P2).
+    `ApiErrorResponseDto.error.details` references `#/components/schemas/ApiErrorDetailDto`, which is
+    never registered, because the class is used only through a raw `$ref` in an inline property.
+    Runtime error responses are correct; fix by declaring the property with
+    `type: () => ApiErrorDetailDto, isArray: true` or `@ApiExtraModels(ApiErrorDetailDto)`.
 
 ### Pending decisions
 
@@ -766,4 +1123,8 @@ Any calculation implemented before these are supplied and approved must be surfa
   row.)
 - Should batches support deletion/archival, and under which conditions?
 - Should inventory summary optionally exclude inactive materials?
+- **May a deactivated (inactive) chemical element still receive new grade composition limits?**
+  Verified current behaviour: yes, a limit can be created for an inactive element (HTTP 201), just
+  as inactive grades/furnaces can still be referenced. This is recorded by the Stage 3.1 audit
+  (I-01) and Stage 3.2 and needs a foundry decision; no validation rule was added.
 - Do reports need approved-only vs total inventory as separate endpoints in later stages?

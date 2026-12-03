@@ -5,6 +5,10 @@ import { validateEnvironment } from './config/environment';
 import { buildDataSourceOptions } from './database/database-options';
 import { AnalysesModule } from './modules/analyses/analyses.module';
 import { BatchesModule } from './modules/batches/batches.module';
+import { CalculationParametersModule } from './modules/calculation-parameters/calculation-parameters.module';
+import { ChemicalElementsModule } from './modules/chemical-elements/chemical-elements.module';
+import { FurnacesModule } from './modules/furnaces/furnaces.module';
+import { GradesModule } from './modules/grades/grades.module';
 import { HealthModule } from './modules/health/health.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { MaterialsModule } from './modules/materials/materials.module';
@@ -38,6 +42,10 @@ import { MaterialsModule } from './modules/materials/materials.module';
     BatchesModule,
     AnalysesModule,
     InventoryModule,
+    ChemicalElementsModule,
+    GradesModule,
+    FurnacesModule,
+    CalculationParametersModule,
   ],
 })
 export class AppModule {}

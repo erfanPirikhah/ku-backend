@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { isUniqueViolation } from '../../common/database-errors';
 import { buildPage, Page } from '../../common/pagination';
+import { rejectNullFields } from '../../common/patch-fields';
 import {
   CreateMaterialCategoryDto,
   MaterialCategoryQueryDto,
@@ -92,9 +93,12 @@ export class MaterialCategoriesService {
   async update(id: string, dto: UpdateMaterialCategoryDto): Promise<MaterialCategoryResponse> {
     const category = await this.getCategoryOrFail(id);
 
+    rejectNullFields(dto, ['name', 'code', 'isActive']);
+
     if (dto.name !== undefined) category.name = dto.name;
     if (dto.code !== undefined) category.code = dto.code;
-    if (dto.description !== undefined) category.description = dto.description.trim() || null;
+    // description is nullable: null clears it, like an empty string.
+    if (dto.description !== undefined) category.description = dto.description?.trim() || null;
     if (dto.isActive !== undefined) category.isActive = dto.isActive;
 
     try {

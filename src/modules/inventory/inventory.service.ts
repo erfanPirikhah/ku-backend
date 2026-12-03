@@ -109,11 +109,14 @@ export class InventoryService {
         });
       }
 
-      // Only APPROVED batches count as consumable inventory.
-      if (
-        dto.type !== InventoryTransactionType.IN &&
-        !CONSUMABLE_BATCH_STATUSES.includes(batch.status)
-      ) {
+      // Only APPROVED batches count as consumable inventory: OUT and negative
+      // ADJUSTMENT are gated, while receipts and positive corrections are allowed
+      // in any status so quarantine stock can be received and fixed before approval.
+      const isConsumption =
+        dto.type === InventoryTransactionType.OUT ||
+        (dto.type === InventoryTransactionType.ADJUSTMENT && roundKg(dto.quantityKg) < 0);
+
+      if (isConsumption && !CONSUMABLE_BATCH_STATUSES.includes(batch.status)) {
         throw new ConflictException({
           statusCode: 409,
           code: 'BATCH_NOT_APPROVED',

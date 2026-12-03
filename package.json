@@ -1,6 +1,6 @@
 {
   "name": "kureban-api",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Kureban - GG25 cast iron melting management REST API (MVP)",
   "private": true,
   "license": "UNLICENSED",

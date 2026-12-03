@@ -45,16 +45,21 @@ export function setupSwagger(app: INestApplication, prefix: string): void {
     .setTitle('Kureban API')
     .setDescription(
       'GG25 cast iron melting management (MVP). Stage 2 provides raw materials, batches, ' +
-        'chemical analyses and the append-only inventory ledger. No metallurgical ' +
-        'calculation is performed.',
+        'chemical analyses and the append-only inventory ledger. Stage 3 adds grades, ' +
+        'chemical elements with per-grade composition limits, furnaces and calculation ' +
+        'parameters. No metallurgical calculation is performed.',
     )
-    .setVersion('0.2.0')
+    .setVersion('0.3.0')
     .addTag('health', 'Application and database health')
     .addTag('material-categories', 'Manageable material categories (no seeded assumptions)')
     .addTag('materials', 'Raw material definitions')
     .addTag('material-batches', 'Received batches of raw materials')
     .addTag('chemical-analyses', 'Append-only chemical analysis records per batch')
     .addTag('inventory', 'Inventory ledger, balances and grouped summary')
+    .addTag('grades', 'Material grades and their configured composition limits')
+    .addTag('chemical-elements', 'Chemical element catalogue (no fixed element list)')
+    .addTag('furnaces', 'Melting furnaces')
+    .addTag('calculation-parameters', 'Configuration values for future calculation services')
     .build();
 
   SwaggerModule.setup(`${prefix}/docs`, app, SwaggerModule.createDocument(app, swaggerConfig));

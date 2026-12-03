@@ -545,6 +545,272 @@ describe('Raw materials, analyses and inventory (e2e)', () => {
       .expect(400);
   });
 
+  it('lists batches with status filters, search and pagination (B1 regression)', async () => {
+    const category = await createCategory('LIST', 'Listing');
+    const material = await createMaterial(category.id, 'RM-LIST', 'Listing material');
+
+    await createBatch(material.id, {
+      batchNumber: 'B-A',
+      initialQuantityKg: 10,
+      receivedAt: '2026-11-01',
+      status: 'APPROVED',
+    });
+    await createBatch(material.id, {
+      batchNumber: 'B-B',
+      initialQuantityKg: 20,
+      receivedAt: '2026-11-05',
+      status: 'QUARANTINE',
+      supplierName: 'Supplier Zulu',
+    });
+    await createBatch(material.id, {
+      batchNumber: 'B-C',
+      initialQuantityKg: 30,
+      receivedAt: '2026-11-03',
+      status: 'APPROVED',
+      supplierName: 'Supplier Alfa',
+    });
+
+    // No filters: newest receipt first, batch number as tie-breaker.
+    const all = await request(server())
+      .get(`${base}/materials/${material.id}/batches`)
+      .expect(200);
+    expect(all.body.data.meta).toMatchObject({ page: 1, limit: 20, total: 3, totalPages: 1 });
+    expect(all.body.data.items.map((item: { batchNumber: string }) => item.batchNumber)).toEqual([
+      'B-B',
+      'B-C',
+      'B-A',
+    ]);
+    expect(all.body.data.items[0]).toMatchObject({
+      material: { id: material.id, code: 'RM-LIST' },
+    });
+
+    // Status filter.
+    const approved = await request(server())
+      .get(`${base}/materials/${material.id}/batches?status=APPROVED`)
+      .expect(200);
+    expect(approved.body.data.meta.total).toBe(2);
+    expect(approved.body.data.items.map((item: { batchNumber: string }) => item.batchNumber)).toEqual([
+      'B-C',
+      'B-A',
+    ]);
+
+    // Search covers both batch number and supplier name.
+    const bySupplier = await request(server())
+      .get(`${base}/materials/${material.id}/batches`)
+      .query({ search: 'Supplier Zulu' })
+      .expect(200);
+    expect(bySupplier.body.data.meta.total).toBe(1);
+    expect(bySupplier.body.data.items[0].batchNumber).toBe('B-B');
+
+    const byNumber = await request(server())
+      .get(`${base}/materials/${material.id}/batches?search=B-C`)
+      .expect(200);
+    expect(byNumber.body.data.meta.total).toBe(1);
+
+    // Pagination combined with a status filter.
+    const page = await request(server())
+      .get(`${base}/materials/${material.id}/batches?status=APPROVED&page=2&limit=1`)
+      .expect(200);
+    expect(page.body.data.meta).toMatchObject({ page: 2, limit: 1, total: 2, totalPages: 2 });
+    expect(page.body.data.items).toHaveLength(1);
+    expect(page.body.data.items[0].batchNumber).toBe('B-A');
+
+    // A material without batches lists an empty page; an unknown material is a 404.
+    const emptyMaterial = await createMaterial(category.id, 'RM-EMPTY', 'Empty material');
+    const empty = await request(server())
+      .get(`${base}/materials/${emptyMaterial.id}/batches`)
+      .expect(200);
+    expect(empty.body.data).toMatchObject({ items: [], meta: { total: 0 } });
+
+    await request(server())
+      .get(`${base}/materials/00000000-0000-4000-8000-000000000000/batches`)
+      .expect(404);
+  });
+
+  it('rejects explicit null in PATCH bodies but keeps omitted fields optional (B2 regression)', async () => {
+    const category = await createCategory('PATCH', 'Patch category');
+    const material = await createMaterial(category.id, 'RM-PATCH', 'Patch material');
+    const batch = await createBatch(material.id, { batchNumber: 'B-PATCH' });
+
+    const categoryNull = await request(server())
+      .patch(`${base}/material-categories/${category.id}`)
+      .send({ name: null })
+      .expect(400);
+    expect(categoryNull.body.error.code).toBe('BAD_REQUEST');
+    expect(categoryNull.body.error.message).toContain('name');
+    await request(server())
+      .patch(`${base}/material-categories/${category.id}`)
+      .send({ isActive: null })
+      .expect(400);
+
+    for (const body of [{ name: null }, { code: null }, { categoryId: null }, { isActive: null }]) {
+      const response = await request(server())
+        .patch(`${base}/materials/${material.id}`)
+        .send(body)
+        .expect(400);
+      expect(response.body.error.code).toBe('BAD_REQUEST');
+    }
+
+    for (const body of [{ status: null }, { batchNumber: null }, { receivedAt: null }]) {
+      const response = await request(server())
+        .patch(`${base}/batches/${batch.id}`)
+        .send(body)
+        .expect(400);
+      expect(response.body.error.code).toBe('BAD_REQUEST');
+    }
+
+    // Omitted fields stay optional: a partial update still works.
+    await request(server())
+      .patch(`${base}/materials/${material.id}`)
+      .send({ description: 'Updated description' })
+      .expect(200);
+    const cleared = await request(server())
+      .patch(`${base}/materials/${material.id}`)
+      .send({ description: null })
+      .expect(200);
+    expect(cleared.body.data).toMatchObject({ description: null, name: 'Patch material' });
+
+    const batchUpdate = await request(server())
+      .patch(`${base}/batches/${batch.id}`)
+      .send({ notes: null, supplierName: 'Supplier B' })
+      .expect(200);
+    expect(batchUpdate.body.data).toMatchObject({ notes: null, supplierName: 'Supplier B' });
+
+    // Nothing was corrupted by the rejected requests.
+    const unchanged = await request(server())
+      .get(`${base}/material-categories/${category.id}`)
+      .expect(200);
+    expect(unchanged.body.data).toMatchObject({ name: 'Patch category', isActive: true });
+  });
+
+  it('accepts a maximum-length batch number in its opening ledger entry (B3 regression)', async () => {
+    const category = await createCategory('LENGTH', 'Length category');
+    const material = await createMaterial(category.id, 'RM-LENGTH', 'Length material');
+    const batchNumber = 'B'.repeat(80);
+
+    const created = await request(server())
+      .post(`${base}/materials/${material.id}/batches`)
+      .send({ batchNumber, initialQuantityKg: 5, receivedAt: '2026-11-30' })
+      .expect(201);
+    expect(created.body.data.batchNumber).toHaveLength(80);
+
+    const history = await getHistory(created.body.data.id);
+    expect(history.meta.total).toBe(1);
+    expect(history.items[0].referenceCode).toBe(batchNumber);
+    expect(history.items[0].referenceCode).toHaveLength(80);
+
+    // 81 characters still exceeds the documented API limit.
+    await request(server())
+      .post(`${base}/materials/${material.id}/batches`)
+      .send({ batchNumber: 'B'.repeat(81), initialQuantityKg: 1, receivedAt: '2026-11-30' })
+      .expect(400);
+  });
+
+  it('applies the documented adjustment policy for every batch status (B4 regression)', async () => {
+    const category = await createCategory('POLICY', 'Policy category');
+    const material = await createMaterial(category.id, 'RM-POLICY', 'Policy material');
+
+    for (const status of [
+      'APPROVED',
+      'CONDITIONAL',
+      'QUARANTINE',
+      'NO_VALID_INFORMATION',
+    ] as const) {
+      const batch = await createBatch(material.id, {
+        batchNumber: `B-${status}`,
+        initialQuantityKg: 100,
+        status,
+      });
+      const consumable = status === 'APPROVED';
+
+      // Receipts are allowed in every status.
+      await request(server())
+        .post(`${base}/batches/${batch.id}/inventory-transactions`)
+        .send({ type: 'IN', quantityKg: 10, reason: `Receipt for ${status}` })
+        .expect(201);
+
+      // Positive corrections are allowed in every status.
+      await request(server())
+        .post(`${base}/batches/${batch.id}/inventory-transactions`)
+        .send({ type: 'ADJUSTMENT', quantityKg: 2, reason: `Positive correction for ${status}` })
+        .expect(201);
+
+      const outbound = await request(server())
+        .post(`${base}/batches/${batch.id}/inventory-transactions`)
+        .send({ type: 'OUT', quantityKg: 1, reason: `Consumption for ${status}` });
+      const negative = await request(server())
+        .post(`${base}/batches/${batch.id}/inventory-transactions`)
+        .send({ type: 'ADJUSTMENT', quantityKg: -1, reason: `Negative correction for ${status}` });
+
+      if (consumable) {
+        expect([outbound.status, negative.status]).toEqual([201, 201]);
+      } else {
+        expect([outbound.status, negative.status]).toEqual([409, 409]);
+        expect(outbound.body.error.code).toBe('BATCH_NOT_APPROVED');
+        expect(negative.body.error.code).toBe('BATCH_NOT_APPROVED');
+      }
+
+      const inventory = await getInventory(batch.id);
+      expect(inventory.currentQuantityKg).toBe(consumable ? 110 : 112);
+      expect(inventory.consistent).toBe(true);
+    }
+
+    // Negative inventory stays impossible, whatever the status.
+    const approved = await createBatch(material.id, {
+      batchNumber: 'B-OVERSPEND',
+      initialQuantityKg: 10,
+      status: 'APPROVED',
+    });
+    const overspend = await request(server())
+      .post(`${base}/batches/${approved.id}/inventory-transactions`)
+      .send({ type: 'OUT', quantityKg: 11, reason: 'Overspend' })
+      .expect(409);
+    expect(overspend.body.error.code).toBe('INSUFFICIENT_INVENTORY');
+    expect((await getInventory(approved.id)).currentQuantityKg).toBe(10);
+  });
+
+  it('rejects future transaction timestamps but keeps backdating (B5 regression)', async () => {
+    const category = await createCategory('DATES', 'Dates category');
+    const material = await createMaterial(category.id, 'RM-DATES', 'Dates material');
+    const batch = await createBatch(material.id, { initialQuantityKg: 0 });
+
+    const past = await request(server())
+      .post(`${base}/batches/${batch.id}/inventory-transactions`)
+      .send({
+        type: 'IN',
+        quantityKg: 5,
+        occurredAt: '2026-01-15T08:00:00.000Z',
+        reason: 'Backdated receipt',
+      })
+      .expect(201);
+    expect(past.body.data.occurredAt).toBe('2026-01-15T08:00:00.000Z');
+
+    // The current server time is accepted.
+    const currentTimestamp = new Date().toISOString();
+    await request(server())
+      .post(`${base}/batches/${batch.id}/inventory-transactions`)
+      .send({ type: 'IN', quantityKg: 1, occurredAt: currentTimestamp, reason: 'Current receipt' })
+      .expect(201);
+
+    const futureTimestamp = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const future = await request(server())
+      .post(`${base}/batches/${batch.id}/inventory-transactions`)
+      .send({ type: 'IN', quantityKg: 1, occurredAt: futureTimestamp, reason: 'Future receipt' })
+      .expect(400);
+    expect(future.body.error.code).toBe('BAD_REQUEST');
+    expect(JSON.stringify(future.body.error)).toContain('current server time');
+
+    await request(server())
+      .post(`${base}/batches/${batch.id}/inventory-transactions`)
+      .send({ type: 'IN', quantityKg: 1, occurredAt: 'not-a-date', reason: 'Invalid date' })
+      .expect(400);
+
+    // Rejected requests wrote nothing; the two accepted entries remain.
+    const history = await getHistory(batch.id);
+    expect(history.meta.total).toBe(2);
+    expect((await getInventory(batch.id)).currentQuantityKg).toBe(6);
+  });
+
   it('documents all Stage 2 endpoints in Swagger', async () => {
     const document = await request(server()).get(`${base}/docs-json`).expect(200);
     const paths = document.body.paths as Record<string, Record<string, unknown>>;

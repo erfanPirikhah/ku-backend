@@ -58,7 +58,7 @@ export class InventoryTransaction {
   reason: string;
 
   @ApiProperty({ required: false, nullable: true, example: 'GRN-1042' })
-  @Column({ name: 'reference_code', type: 'varchar', length: 64, nullable: true })
+  @Column({ name: 'reference_code', type: 'varchar', length: 80, nullable: true })
   referenceCode: string | null;
 
   @ApiProperty()
