@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="مستندات فارسی اتصال Frontend به APIهای Backend پروژه Kureban — نسخه ۱.۰.۰ مطابق Backend 0.3.0"
+    />
+    <title>مستندات Kureban | اتصال Frontend</title>
+    <link rel="icon" type="image/svg+xml" href="assets/images/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="assets/css/style.css" />
+  </head>
+  <body>
+    <a
+      href="#content"
+      class="sr-only focus:not-sr-only focus:fixed focus:right-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-brand-700 focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-white"
+      >پرش به محتوای اصلی</a
+    >
+
+    <header
+      id="site-header"
+      class="fixed inset-x-0 top-0 z-40 h-16 border-b border-slate-200 bg-white/90 backdrop-blur"
+    >
+      <div class="mx-auto flex h-full max-w-[1600px] items-center gap-2 px-3 sm:gap-3 sm:px-5">
+        <button
+          id="menu-toggle"
+          type="button"
+          class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:bg-slate-100 lg:hidden"
+          aria-label="باز کردن فهرست مستندات"
+          aria-expanded="false"
+          aria-controls="sidebar"
+        >
+          <span data-menu-icon="open"></span>
+        </button>
+
+        <a href="#/overview" class="flex shrink-0 items-center gap-2.5" aria-label="صفحه اصلی مستندات Kureban">
+          <span class="grid h-9 w-9 place-items-center rounded-lg bg-brand-700 text-base font-black text-white shadow-sm">K</span>
+          <span class="leading-tight">
+            <span class="block text-sm font-black tracking-tight text-slate-900">Kureban</span>
+            <span class="hidden text-[10px] text-slate-500 sm:block">مستندات اتصال Frontend</span>
+          </span>
+        </a>
+
+        <span class="chip hidden shrink-0 md:inline-flex">Backend v0.3.0</span>
+        <span class="chip hidden shrink-0 lg:inline-flex">مستند v1.0.0</span>
+
+        <div id="search-root" class="relative min-w-0 flex-1 sm:mx-2">
+          <label for="doc-search" class="sr-only">جستجو در مستندات</label>
+          <span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" data-search-icon></span>
+          <input
+            id="doc-search"
+            type="search"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="جستجو در عنوان‌ها و متن مستند…"
+            class="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pr-9 pl-14 text-[13px] text-slate-800 placeholder:text-slate-400 transition focus:border-brand-400 focus:bg-white"
+            aria-controls="search-results"
+            aria-expanded="false"
+          />
+          <span class="pointer-events-none absolute left-2 top-1/2 hidden -translate-y-1/2 items-center gap-1 sm:flex">
+            <kbd class="kbd">Ctrl</kbd><kbd class="kbd">K</kbd>
+          </span>
+          <div
+            id="search-results"
+            class="absolute inset-x-0 top-full z-50 mt-2 hidden max-h-[70vh] overflow-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl shadow-slate-900/10"
+            role="listbox"
+            aria-label="نتایج جستجو"
+          ></div>
+        </div>
+
+        <a
+          href="http://localhost:3000/api/docs"
+          target="_blank"
+          rel="noopener"
+          class="hidden shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 transition hover:border-brand-300 hover:text-brand-800 sm:inline-flex"
+          title="Swagger UI محلی؛ نیازمند اجرای Backend"
+        >
+          <span>Swagger UI</span>
+          <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+    </header>
+
+    <div class="mx-auto flex max-w-[1600px] pt-16">
+      <aside
+        id="sidebar"
+        class="fixed bottom-0 right-0 top-16 z-30 w-72 translate-x-full overflow-y-auto border-l border-slate-200 bg-white px-3 py-4 transition-transform duration-200 lg:translate-x-0"
+        aria-label="فهرست مستندات"
+      >
+        <nav id="sidebar-nav" class="space-y-2"></nav>
+
+        <div class="mt-8 space-y-2 border-t border-slate-200 px-3 pt-4 text-[11px] leading-5 text-slate-500">
+          <p class="font-bold text-slate-700">نسخه مستند ۱.۰.۰</p>
+          <p>مطابق Backend نسخه 0.3.0 (پایان Stage 3)</p>
+          <p>بازبینی نهایی: ۴ دسامبر ۲۰۲۶</p>
+          <p class="pt-1 text-[10px] text-slate-400">این مستند فقط Frontend را راهنمایی می‌کند و کد Frontend ارائه نمی‌دهد.</p>
+        </div>
+      </aside>
+
+      <div id="mobile-overlay" class="fixed inset-0 top-16 z-20 hidden bg-slate-900/40 lg:hidden"></div>
+
+      <div class="min-w-0 flex-1 lg:mr-72">
+        <div class="mx-auto flex max-w-6xl gap-8 px-4 py-8 sm:px-6 lg:px-8">
+          <main id="content" class="min-w-0 flex-1" tabindex="-1">
+            <noscript>
+              <div class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                این مستند برای مسیریابی، جستجو و کپی نمونه‌ها به JavaScript نیاز دارد. لطفاً JavaScript را فعال کنید.
+              </div>
+            </noscript>
+          </main>
+
+          <aside id="toc" class="hidden w-56 shrink-0 xl:block" aria-label="فهرست مطالب این صفحه">
+            <div class="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto">
+              <p class="mb-2 pr-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">در این صفحه</p>
+              <nav id="toc-links" class="space-y-0.5"></nav>
+            </div>
+          </aside>
+        </div>
+
+        <footer class="border-t border-slate-200 bg-white">
+          <div class="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-6 text-[11px] text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+            <p>
+              مستندات اتصال Frontend به Kureban — نسخه ۱.۰.۰
+              <span class="mx-1 text-slate-300">|</span>
+              Backend 0.3.0
+            </p>
+            <p>بدون نیاز به Backend برای مطالعه مستند · <span id="doc-year">2026</span></p>
+          </div>
+        </footer>
+      </div>
+    </div>
+
+    <script src="assets/js/components.js"></script>
+    <script src="assets/js/pages/01-overview.js"></script>
+    <script src="assets/js/pages/02-getting-started.js"></script>
+    <script src="assets/js/pages/03-docker.js"></script>
+    <script src="assets/js/pages/04-database.js"></script>
+    <script src="assets/js/pages/05-conventions.js"></script>
+    <script src="assets/js/pages/06-api-system.js"></script>
+    <script src="assets/js/pages/07-api-material-categories.js"></script>
+    <script src="assets/js/pages/08-api-materials.js"></script>
+    <script src="assets/js/pages/09-api-batches.js"></script>
+    <script src="assets/js/pages/10-api-analyses.js"></script>
+    <script src="assets/js/pages/11-api-inventory.js"></script>
+    <script src="assets/js/pages/12-api-elements.js"></script>
+    <script src="assets/js/pages/13-api-grades.js"></script>
+    <script src="assets/js/pages/14-api-grade-limits.js"></script>
+    <script src="assets/js/pages/15-api-furnaces.js"></script>
+    <script src="assets/js/pages/16-api-parameters.js"></script>
+    <script src="assets/js/pages/17-roadmap.js"></script>
+    <script src="assets/js/pages/18-errors.js"></script>
+    <script src="assets/js/navigation.js"></script>
+    <script src="assets/js/search.js"></script>
+    <script src="assets/js/app.js"></script>
+  </body>
+</html>
