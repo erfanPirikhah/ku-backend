@@ -3,7 +3,7 @@
 This file is the single source of truth for the project. It is updated at the end of every
 development stage; completed-stage information and decisions are kept, not removed.
 
-Last updated: 2026-12-03 (Stage 3.3 independent audit of the Stage 3.2 remediation)
+Last updated: 2026-12-04 (Stage 3.4 Swagger contract fixes — NEW-01 and NEW-02 resolved)
 
 ---
 
@@ -167,6 +167,38 @@ matches live payloads on every single-resource route, but two contract-only defe
 `data: [ ... ]` (P3, known issue 25). No P0/P1 defect, no runtime regression, no Stage 1/2/3 behaviour
 change and no Stage 4 work was found; both defects are confined to the generated OpenAPI document.
 They should be fixed before the document is used to generate clients. Stage 4 was not started.
+
+### Stage 3.4 Swagger contract fixes (2026-12-04)
+
+The two contract-only defects found by the Stage 3.3 independent audit were fixed without changing
+any runtime payload; the report is
+[`STAGE_3_4_REMEDIATION_REPORT.md`](./STAGE_3_4_REMEDIATION_REPORT.md).
+
+1. **NEW-01 — dangling `$ref`.** `ApiErrorResponseDto.error` is now typed by a real
+   `ApiErrorBodyDto` class in `src/common/swagger/api-response.dto.ts`, whose `details` property
+   declares `type: () => ApiErrorDetailDto, isArray: true`. Both `ApiErrorBodyDto` and
+   `ApiErrorDetailDto` are published in `components.schemas`, and every `$ref` in the generated
+   document resolves. The exception filter and the error payload are unchanged.
+2. **NEW-02 — element-limit list shape.** `GradeElementLimitListEnvelopeDto.data` is now an array of
+   `GradeElementLimitResponseDto`; the obsolete `{ items }` wrapper class was removed and the
+   response description now states `{ success, data: [...] }`. The endpoint still returns the same
+   unpaginated array from an unchanged service.
+3. **NEW-04 — Swagger E2E coverage.** `test/configuration.e2e-spec.ts` now resolves every `$ref` in
+   `/api/docs-json`, asserts `ApiErrorDetailDto` is registered, asserts that the element-limit list
+   schema and its live payload are arrays under `data`, and compares documented property names
+   **and types** with live single-resource, list and error payloads. The existing
+   path/method/status/schema assertions are unchanged; a deliberate contract regression
+   (documenting the list as an object) was confirmed to fail the new test.
+4. **NEW-03 / NEW-05 — documentation.** `STAGE_3_2_REMEDIATION_REPORT.md` §4 now distinguishes
+   schema-reference presence from payload conformance and records that Stage 3.3 found, and Stage
+   3.4 fixed, NEW-01/NEW-02. Known issue 11 is scoped to the earlier Stage 2 Swagger documentation,
+   and known issue 24 references the Pending decisions subsection precisely.
+
+Verification: `npm run build` exit 0; `npm test` 4 suites / 23 tests; `npm run test:e2e` 3 suites /
+27 tests; fresh migrations 0000→0003 on `kureban_stage3_4_audit_test`; 38/38 live
+`/api/docs-json`-vs-payload assertions against the built API and against the runtime container; both
+Docker image targets built and the runtime container started healthy on the isolated database.
+Stage 4 was not started.
 
 ### Scope note (2026-11-30)
 
@@ -899,7 +931,7 @@ E2E notes: the domain suite truncates its tables between tests and refuses to ru
 | Migration 0003 re-run | **Passed** — constraint restored, GG25 still exactly one row |
 | Direct SQL: lower-case / mixed-case parameter code | **Rejected** by `ck_calculation_parameters_code_upper` |
 | Direct SQL: upper-case parameter code | **Accepted** |
-| Swagger `/api/docs-json` | **Verified** — concrete success schemas (envelope, `items`/`meta`) and 400/404/409 responses on all Stage 3 operations |
+| Swagger `/api/docs-json` | **Partially verified** — schema references, envelope/`items`/`meta` names and 400/404/409 responses were asserted on all Stage 3 operations, but live payload conformance and reference resolution were not checked at that time (Stage 3.3 found NEW-01/NEW-02; fixed in Stage 3.4) |
 | Docker runtime build | **Passed** (exit 0) |
 | Docker development build | **Passed** (exit 0) |
 | Main `kureban` database | Inspected only; not migrated or modified |
@@ -921,6 +953,24 @@ E2E notes: the domain suite truncates its tables between tests and refuses to ru
 | Runtime container startup on the isolated DB | **Passed** — healthy after 3 s, health `database: up`, `/api/grades` 200, `/api/docs-json` 200 |
 | Main `kureban` database | Unchanged (1 migration, 6 tables) |
 | Final decision | **APPROVED_WITH_NON_BLOCKING_ISSUES** — F-02/F-03/I-01/I-06 resolved, F-01 partially resolved |
+| Stage 4 | **Not started** |
+
+### Stage 3.4 (2026-12-04) — Swagger contract fixes
+
+| Check | Result |
+| --- | --- |
+| `npm run build` | **Passed** (exit 0) |
+| Unit tests (`npm test`) | **4 suites / 23 tests passed** |
+| E2E tests (`npm run test:e2e`, isolated `kureban_stage3_4_audit_test`) | **3 suites / 27 tests passed** (26 previous + 1 new contract-conformance test) |
+| Fresh migrations 0000→0003 | **Passed** on a newly created isolated database |
+| `/api/docs-json`: every `$ref` resolves | **Passed** — 0 unresolved references; `ApiErrorDetailDto` and `ApiErrorBodyDto` registered |
+| Element-limit list contract vs live response | **Passed** — `data` is an array in both the schema and the payload |
+| Live API vs documented payloads (built API and runtime container) | **38 of 38 assertions pass** on each |
+| Negative check: list documented as an object | **Test fails as intended** (contract drift is detected) |
+| Docker runtime / development builds | **Passed** (exit 0) |
+| Runtime container startup on the isolated DB | **Passed** — health `database: up`, `/api/grades` 200, `/api/docs-json` 200, 38/38 probe assertions |
+| Main `kureban` database | Unchanged (1 migration, 6 tables) |
+| Final decision | **APPROVED_WITH_NON_BLOCKING_ISSUES** — NEW-01/NEW-02 resolved; only INFO observations remain |
 | Stage 4 | **Not started** |
 
 ### Stage 2 test coverage
@@ -1013,7 +1063,7 @@ Stage numbering is indicative and requires approval before implementation.
 | --- | --- | --- |
 | 1 | Project infrastructure | Complete |
 | 2 | Raw materials, batches, analyses, inventory | Complete |
-| 3 | GG25 grade, chemical elements, furnaces and calculation parameters | Complete — approved with non-blocking issues by the Stage 3.1 audit (2026-12-03), Stage 3.2 remediation, and the Stage 3.3 independent audit; ready to be marked complete |
+| 3 | GG25 grade, chemical elements, furnaces and calculation parameters | Complete — approved with non-blocking issues by the Stage 3.1 audit (2026-12-03), Stage 3.2 remediation, and the Stage 3.3 independent audit; the two Swagger contract defects were fixed and verified in Stage 3.4 (2026-12-04); ready to be marked complete |
 | 4 | Melting order management | Not started |
 | 5 | Initial charge calculation | Not started; needs approved model |
 | 6 | Manual spectrometer analysis entry for melts | Not started |
@@ -1070,8 +1120,11 @@ Any calculation implemented before these are supplied and approved must be surfa
    names, but still requires a running PostgreSQL with migrations applied.
 10. **No service-level unit tests.** Business behaviour is covered by e2e; only pure rules have unit
     tests.
-11. **Response schemas in Swagger are generic.** Request DTOs are fully documented, but success
-    response bodies are not annotated with response DTO classes.
+11. **Response schemas in Swagger are generic *for the Stage 2 endpoints*.** Request DTOs are fully
+    documented, but the success response bodies of the Stage 2 modules (raw materials, batches,
+    chemical analyses, inventory) are not annotated with response DTO classes. This issue does
+    **not** describe the Stage 3 responses: those have documented concrete schemas since Stage 3.2
+    (F-01) and had their two contract defects corrected in Stage 3.4 (NEW-01/NEW-02).
 12. **Migrations are not automatic in Docker.** The Compose command must be run explicitly after
     schema changes.
 13. **Offset pagination only** — no cursor pagination; deep pages scan/skip rows.
@@ -1100,16 +1153,19 @@ request DTOs are unchanged.
 codes, so no API behaviour changed.
 24. **Deactivated chemical elements can still receive composition limits** (verified). Inactive grades
     and furnaces are documented; **Stage 3.2 recorded the element case as an unresolved foundry
-decision** (see the "Pending decisions" list below). Behaviour was not changed.
-25. **The element-limit list is documented as `{ items }` but returns an array** (Stage 3.3 audit,
-    NEW-02, P3). `GET /api/grades/{gradeId}/element-limits` returns `data: [ ... ]`; the Swagger
-    schema wraps it in `data: { items }`. The endpoint behaviour is intentional (unpaginated list,
-    known issue 20); only the generated contract is wrong. Not fixed by the audit.
-26. **The generated OpenAPI document contains an unresolvable `$ref`** (Stage 3.3 audit, NEW-01, P2).
-    `ApiErrorResponseDto.error.details` references `#/components/schemas/ApiErrorDetailDto`, which is
-    never registered, because the class is used only through a raw `$ref` in an inline property.
-    Runtime error responses are correct; fix by declaring the property with
-    `type: () => ApiErrorDetailDto, isArray: true` or `@ApiExtraModels(ApiErrorDetailDto)`.
+    decision** — see the **Pending decisions** subsection at the end of this section, last bullet,
+    "May a deactivated (inactive) chemical element still receive new grade composition limits?".
+    Behaviour was not changed.
+25. **~~The element-limit list is documented as `{ items }` but returns an array.~~ Resolved in
+    Stage 3.4 (Stage 3.3 audit NEW-02, P3).** `GET /api/grades/{gradeId}/element-limits` returns
+    `data: [ ... ]`, and `GradeElementLimitListEnvelopeDto.data` now documents an array of
+    `GradeElementLimitResponseDto`; the obsolete `{ items }` wrapper class was removed. No pagination
+    was added and the endpoint behaviour is unchanged (known issue 20).
+26. **~~The generated OpenAPI document contains an unresolvable `$ref`.~~ Resolved in Stage 3.4
+    (Stage 3.3 audit NEW-01, P2).** `ApiErrorResponseDto.error` is now a real `ApiErrorBodyDto`
+    schema whose `details` property uses `type: () => ApiErrorDetailDto, isArray: true`, so
+    `ApiErrorDetailDto` is registered and every reference in `/api/docs-json` resolves. The
+    exception filter and the error payload were not changed.
 
 ### Pending decisions
 

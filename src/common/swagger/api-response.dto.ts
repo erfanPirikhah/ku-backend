@@ -29,25 +29,30 @@ export class ApiErrorDetailDto {
   message: string;
 }
 
+export class ApiErrorBodyDto {
+  @ApiProperty({ example: 404 })
+  statusCode: number;
+
+  @ApiProperty({ example: 'GRADE_NOT_FOUND' })
+  code: string;
+
+  @ApiProperty({ example: "Grade '…' was not found" })
+  message: string;
+
+  @ApiPropertyOptional({
+    type: () => ApiErrorDetailDto,
+    isArray: true,
+    description: 'Per-field validation details, present on request validation failures',
+  })
+  details?: ApiErrorDetailDto[];
+}
+
 export class ApiErrorResponseDto {
   @ApiProperty({ example: false })
   success: false;
 
-  @ApiProperty({
-    type: 'object',
-    properties: {
-      statusCode: { type: 'number', example: 404 },
-      code: { type: 'string', example: 'GRADE_NOT_FOUND' },
-      message: { type: 'string', example: "Grade '…' was not found" },
-      details: { type: 'array', items: { $ref: '#/components/schemas/ApiErrorDetailDto' } },
-    },
-  })
-  error: {
-    statusCode: number;
-    code: string;
-    message: string;
-    details?: ApiErrorDetailDto[];
-  };
+  @ApiProperty({ type: () => ApiErrorBodyDto })
+  error: ApiErrorBodyDto;
 
   @ApiProperty({ type: String, format: 'date-time', example: '2026-12-03T10:00:00.000Z' })
   timestamp: string;

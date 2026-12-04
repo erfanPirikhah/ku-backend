@@ -55,7 +55,8 @@ export class GradeElementLimitsController {
   @ApiParam({ name: 'gradeId', format: 'uuid' })
   @ApiOkResponse({
     type: GradeElementLimitListEnvelopeDto,
-    description: 'Configured limits ordered by element symbol, inside `{ success, data: { items } }`',
+    description:
+      'Configured limits ordered by element symbol, as an array inside `{ success, data: [...] }`',
   })
   @ApiBadRequestResponse({
     type: ApiErrorResponseDto,

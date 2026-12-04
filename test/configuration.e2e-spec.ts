@@ -789,4 +789,203 @@ describe('Grades, chemical elements, furnaces and calculation parameters (e2e)',
       expect(schemas[name]).toBeDefined();
     }
   });
+
+  /**
+   * Stage 3.4: the published contract must be self-consistent and must describe
+   * the payloads the API actually returns. These assertions fail when a `$ref`
+   * points at an unregistered schema or a documented response shape drifts from
+   * the live response.
+   */
+  it('publishes a resolvable OpenAPI contract that matches the live payloads', async () => {
+    type SchemaObject = {
+      $ref?: string;
+      type?: string;
+      items?: SchemaObject;
+      properties?: Record<string, SchemaObject>;
+      allOf?: SchemaObject[];
+    };
+    type SchemaMap = Record<string, SchemaObject>;
+
+    const document = await request(server()).get(`${base}/docs-json`).expect(200);
+    const schemas = document.body.components.schemas as SchemaMap;
+
+    const collectRefs = (node: unknown, refs: string[] = []): string[] => {
+      if (Array.isArray(node)) {
+        for (const item of node) collectRefs(item, refs);
+      } else if (node && typeof node === 'object') {
+        for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+          if (key === '$ref' && typeof value === 'string') refs.push(value);
+          else collectRefs(value, refs);
+        }
+      }
+      return refs;
+    };
+
+    const resolve = (schema: SchemaObject | undefined): SchemaObject => {
+      let current = schema;
+      const seen = new Set<string>();
+      while (current?.$ref) {
+        const name = current.$ref.split('/').pop()!;
+        expect({ ref: current.$ref, cycle: seen.has(name) }).toEqual({ ref: current.$ref, cycle: false });
+        seen.add(name);
+        current = schemas[name];
+      }
+      return current ?? {};
+    };
+
+    /** Documented property names, flattened through `$ref` and `allOf` inheritance. */
+    const documentedKeys = (schema: SchemaObject | undefined): string[] => {
+      const resolved = resolve(schema);
+      const keys = Object.keys(resolved.properties ?? {});
+      for (const part of resolved.allOf ?? []) keys.push(...documentedKeys(part));
+      return keys.sort();
+    };
+
+    /** Actual property names, sorted, for direct comparison with the contract. */
+    const liveKeys = (value: unknown): string[] => Object.keys(value as object).sort();
+
+    /** Documented JSON type of a property, resolving `$ref` and `allOf` inheritance. */
+    const documentedType = (schema: SchemaObject | undefined): string | undefined => {
+      const resolved = resolve(schema);
+      if (resolved.type) return resolved.type;
+      if (resolved.properties || resolved.allOf) return 'object';
+      return undefined;
+    };
+
+    const matchesDocumented = (value: unknown, schema: SchemaObject | undefined): boolean => {
+      const documented = documentedType(schema);
+      if (Array.isArray(value)) return documented === 'array';
+      if (value === null) return true;
+      if (typeof value === 'object') return documented === 'object';
+      if (typeof value === 'string') return documented === 'string';
+      if (typeof value === 'number') return documented === 'number' || documented === 'integer';
+      if (typeof value === 'boolean') return documented === 'boolean';
+      return false;
+    };
+
+    /** Every live property type must agree with its documented schema type. */
+    const expectDocumentedTypes = (
+      label: string,
+      value: Record<string, unknown>,
+      schema: SchemaObject | undefined,
+    ): void => {
+      const resolved = resolve(schema);
+      const properties: Record<string, SchemaObject> = { ...(resolved.properties ?? {}) };
+      for (const part of resolved.allOf ?? []) {
+        Object.assign(properties, resolve(part).properties ?? {});
+      }
+      for (const [key, live] of Object.entries(value)) {
+        expect({
+          label,
+          key,
+          documented: documentedType(properties[key]),
+          arrayPayload: Array.isArray(live),
+        }).toEqual({
+          label,
+          key,
+          documented: documentedType(properties[key]),
+          arrayPayload: documentedType(properties[key]) === 'array',
+        });
+      }
+    };
+
+    // 1. Every schema reference in the document resolves to a published schema.
+    const refs = collectRefs(document.body);
+    expect(refs.length).toBeGreaterThan(0);
+    for (const ref of refs) {
+      const name = ref.replace('#/components/schemas/', '');
+      expect({ ref, registered: Object.prototype.hasOwnProperty.call(schemas, name) }).toEqual({
+        ref,
+        registered: true,
+      });
+    }
+
+    // 2. The error detail schema referenced by the error contract is registered
+    //    and the reference is a real schema reference (NEW-01 regression guard).
+    expect(schemas.ApiErrorDetailDto).toBeDefined();
+    const errorEnvelope = resolve(schemas.ApiErrorResponseDto);
+    expect(errorEnvelope.properties?.error?.$ref).toBe('#/components/schemas/ApiErrorBodyDto');
+    expect(documentedKeys(schemas.ApiErrorDetailDto)).toEqual(['field', 'message']);
+    const errorBody = resolve(errorEnvelope.properties?.error);
+    expect(errorBody.properties?.details?.type).toBe('array');
+    expect(resolve(errorBody.properties?.details).items?.$ref).toBe(
+      '#/components/schemas/ApiErrorDetailDto',
+    );
+
+    // 3. The element-limit list contract documents an array under `data`, not `{ items }`.
+    const elementLimitListEnvelope = resolve(schemas.GradeElementLimitListEnvelopeDto);
+    expect(documentedKeys(elementLimitListEnvelope)).toEqual(['data', 'success']);
+    const elementLimitListData = resolve(elementLimitListEnvelope.properties?.data);
+    expect(elementLimitListData.type).toBe('array');
+    expect(elementLimitListData.items?.$ref).toBe(
+      '#/components/schemas/GradeElementLimitResponseDto',
+    );
+
+    // 4/5. Live payloads match the documented single-resource and list structures.
+    const grade = await createGrade();
+    const carbon = await createElement('C', 'Carbon');
+    await request(server())
+      .post(`${base}/grades/${grade.id}/element-limits`)
+      .send({ chemicalElementId: carbon.id, minimumPercentage: 3.1, maximumPercentage: 3.5 })
+      .expect(201);
+
+    const detail = await request(server()).get(`${base}/grades/${grade.id}`).expect(200);
+    expect(liveKeys(detail.body)).toEqual(documentedKeys(schemas.GradeEnvelopeDto));
+    expect(liveKeys(detail.body.data)).toEqual(documentedKeys(schemas.GradeResponseDto));
+    expect(liveKeys(detail.body.data.compositionLimits[0])).toEqual(
+      documentedKeys(schemas.GradeElementLimitResponseDto),
+    );
+    expect(liveKeys(detail.body.data.compositionLimits[0].element)).toEqual(
+      documentedKeys(schemas.GradeElementRefDto),
+    );
+    expectDocumentedTypes('grade', detail.body, schemas.GradeEnvelopeDto);
+    expectDocumentedTypes('grade data', detail.body.data, schemas.GradeResponseDto);
+    expectDocumentedTypes(
+      'grade composition limit',
+      detail.body.data.compositionLimits[0],
+      schemas.GradeElementLimitResponseDto,
+    );
+
+    const list = await request(server()).get(`${base}/grades`).expect(200);
+    expect(liveKeys(list.body)).toEqual(documentedKeys(schemas.GradeEnvelopeDto));
+    expect(liveKeys(list.body.data)).toEqual(documentedKeys(schemas.GradeListEnvelopeDto.properties?.data));
+    expect(liveKeys(list.body.data.items[0])).toEqual(
+      documentedKeys(schemas.GradeSummaryResponseDto),
+    );
+    expect(liveKeys(list.body.data.meta)).toEqual(documentedKeys(schemas.PageMetaDto));
+    expectDocumentedTypes(
+      'grade list data',
+      list.body.data,
+      schemas.GradeListEnvelopeDto.properties?.data,
+    );
+    expectDocumentedTypes('grade list item', list.body.data.items[0], schemas.GradeSummaryResponseDto);
+
+    const limits = await request(server())
+      .get(`${base}/grades/${grade.id}/element-limits`)
+      .expect(200);
+    expect(Array.isArray(limits.body.data)).toBe(true);
+    expect(limits.body.data).toHaveLength(1);
+    expect(liveKeys(limits.body)).toEqual(documentedKeys(schemas.GradeElementLimitListEnvelopeDto));
+    expect(liveKeys(limits.body.data[0])).toEqual(
+      documentedKeys(schemas.GradeElementLimitResponseDto),
+    );
+    expectDocumentedTypes(
+      'element-limit list',
+      limits.body,
+      schemas.GradeElementLimitListEnvelopeDto,
+    );
+    expectDocumentedTypes(
+      'element-limit item',
+      limits.body.data[0],
+      schemas.GradeElementLimitResponseDto,
+    );
+
+    // The error payload matches its documented envelope; `details` is optional.
+    const invalid = await request(server()).get(`${base}/grades/not-a-uuid`).expect(400);
+    expect(liveKeys(invalid.body)).toEqual(documentedKeys(schemas.ApiErrorResponseDto));
+    for (const key of liveKeys(invalid.body.error)) {
+      expect(documentedKeys(schemas.ApiErrorBodyDto)).toContain(key);
+    }
+    expect(documentedKeys(schemas.ApiErrorBodyDto)).toContain('details');
+  });
 });

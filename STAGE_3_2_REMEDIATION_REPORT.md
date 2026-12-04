@@ -102,7 +102,19 @@ The uniqueness scope (`code`, grade, furnace) is unchanged.
 
 ## 4. Swagger verification
 
-`GET /api/docs-json` was fetched by the E2E suite after the changes.
+`GET /api/docs-json` was fetched by the E2E suite after the changes. The assertions verified that a
+concrete schema **reference** is present on every Stage 3 operation and that the named schemas are
+published. They did not compare the generated schemas with the payloads returned by a running API;
+the reference-resolution and payload-conformance checks were added later, in Stage 3.4.
+
+> **Qualification added 2026-12-04 (Stage 3.4).** A schema reference being present is not proof that
+> it resolves or that the documented shape matches the live response. The Stage 3.3 independent
+> audit re-checked the generated document at runtime and found two defects in this change set:
+> **NEW-01** — `ApiErrorResponseDto.error.details` was a raw `$ref` to an unregistered
+> `ApiErrorDetailDto`, so the reference did not resolve (P2); **NEW-02** — the element-limit list was
+> documented as `data: { items }` while the endpoint returns `data: [ ... ]` (P3). Both were fixed
+> and verified in Stage 3.4 (see `STAGE_3_4_REMEDIATION_REPORT.md`); the remaining schema references
+> listed below were confirmed correct by that audit.
 
 - All 10 Stage 3 paths and 25 operations remain present, with the same methods, tags and
   summaries; request DTO schemas are unchanged.
@@ -220,3 +232,19 @@ Confirmed: no melting order, initial charge calculation, melting-loss/charge mod
 entry, chemical-correction calculation, ferroalloy recommendation, melting history, report,
 archive, AI feature or frontend code was added. Stage 4 was not started and must not start
 without explicit approval.
+
+---
+
+## Addendum (2026-12-04) — Stage 3.4 follow-up
+
+This report is preserved as written. Two contract-only defects in the Swagger work described in §4
+were identified afterwards by the Stage 3.3 independent audit and fixed in Stage 3.4:
+
+| Finding | Stage 3.3 severity | Stage 3.4 outcome |
+| --- | --- | --- |
+| NEW-01 — `ApiErrorResponseDto.error.details` referenced an unregistered `ApiErrorDetailDto` | P2 | **Resolved** — `error` is a real `ApiErrorBodyDto` schema with `details` typed via `type: () => ApiErrorDetailDto, isArray: true`; every `$ref` in `/api/docs-json` resolves |
+| NEW-02 — element-limit list documented as `data: { items }`, returned as `data: [ ... ]` | P3 | **Resolved** — `GradeElementLimitListEnvelopeDto.data` is an array of `GradeElementLimitResponseDto`; the wrapper class and description were corrected |
+
+Runtime payloads, the exception filter and all services were unchanged. The same follow-up added
+reference-resolution and live-payload conformance assertions to `test/configuration.e2e-spec.ts`.
+See `STAGE_3_4_REMEDIATION_REPORT.md` for evidence and results.

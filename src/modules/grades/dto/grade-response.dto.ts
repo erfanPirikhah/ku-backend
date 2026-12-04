@@ -92,11 +92,6 @@ export class GradeListResponseDto {
   meta: PageMetaDto;
 }
 
-export class GradeElementLimitListResponseDto {
-  @ApiProperty({ type: () => GradeElementLimitResponseDto, isArray: true })
-  items: GradeElementLimitResponseDto[];
-}
-
 export class GradeEnvelopeDto {
   @ApiProperty({ example: true })
   success: boolean;
@@ -125,8 +120,12 @@ export class GradeElementLimitListEnvelopeDto {
   @ApiProperty({ example: true })
   success: boolean;
 
-  @ApiProperty({ type: () => GradeElementLimitListResponseDto })
-  data: GradeElementLimitListResponseDto;
+  @ApiProperty({
+    type: () => GradeElementLimitResponseDto,
+    isArray: true,
+    description: 'Configured limits ordered by element symbol',
+  })
+  data: GradeElementLimitResponseDto[];
 }
 
 export class GradeElementLimitDeletedEnvelopeDto {
