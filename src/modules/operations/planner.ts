@@ -1,6 +1,7 @@
 import { Session, check } from './session';
 import { Body, D, Plan } from './contracts';
 import { balance, Stock, quantities } from './balance';
+import { templates, evaluate } from './rules';
 export class PlanningError extends Error {}
 function valid(ok: unknown, why: string): asserts ok {
   if (!ok) throw new PlanningError(why);
@@ -15,6 +16,13 @@ export class Planner {
     const { s, m } = this;
     const policy = await s.latest('policy', line.materialId);
     const p: Body<'policy'> = policy?.body;
+    if (line.provenance)
+      valid(
+        ['loss', ...Object.keys(line.recovery)].every(
+          (key) => line.provenance?.[key]?.status === 'APPROVED',
+        ),
+        'UNAPPROVED_COEFFICIENT',
+      );
     valid(p?.allowed, 'MATERIAL_NOT_ENABLED');
     valid(
       (!p.products || p.products.includes(m.product_id)) &&
@@ -85,6 +93,18 @@ export class Planner {
         issues.push('INVALID_TOTAL');
         continue;
       }
+      if (
+        p.composition &&
+        Object.entries(p.composition).some(
+          ([k, l]) =>
+            !values[k] ||
+            (l.min && new D(values[k]).lt(l.min)) ||
+            (l.max && new D(values[k]).gt(l.max)),
+        )
+      ) {
+        issues.push('MATERIAL_LIMIT');
+        continue;
+      }
       candidates.push({
         ...row,
         policy,
@@ -113,6 +133,7 @@ export class Planner {
     };
     const issues: string[] = [];
     try {
+      valid(!equipment?.body.requireOrder || m.details.order, 'ORDER_REQUIRED');
       valid(m.enabled && equipment?.body.operational, 'FURNACE_OR_PRODUCT_INACTIVE');
       valid(target?.id === m.target_id, 'TARGET_CHANGED');
       const active = await s.query(
@@ -121,7 +142,12 @@ export class Planner {
       );
       valid(active.length === Object.keys(target.body.limits).length, 'INACTIVE_ELEMENT');
       valid(model?.body.status === 'APPROVED', 'MISSING_APPROVED_MODEL');
-      valid(!model.body.rules.length, 'UNSUPPORTED_RULE');
+      snapshot.rules = [];
+      for (const code of model.body.rules) {
+        const rule = await s.latest('rule', m.product_id + '/' + code);
+        valid(rule?.body.active, 'MISSING_RULE ' + code);
+        snapshot.rules.push(rule);
+      }
       const correction = request.kind === 'CORRECTION';
       if (correction) {
         const analysis = [...events].reverse().find((e) => e.kind === 'ANALYSIS');
@@ -141,10 +167,13 @@ export class Planner {
         snapshot.weight = weight;
       }
       const plans: Plan[] = correction ? model.body.correction : model.body.charge;
-      valid(plans.length, 'NO_APPROVED_RECIPE');
+      const pool = correction ? model.body.correctionPool : model.body.chargePool;
+      valid(plans.length || pool, 'NO_APPROVED_RECIPE');
       let trials = 0;
       let variants = 0;
-      for (const [index, template] of plans.entries()) {
+      let index = -1;
+      for (const template of templates(plans, pool)) {
+        valid(++index < 1000, 'SEARCH_LIMIT');
         if ((alternative ?? own?.body.index ?? index) !== index) continue;
         for (const plan of quantities(template)) {
           valid(++variants <= 1000, 'SEARCH_LIMIT');
@@ -180,10 +209,16 @@ export class Planner {
                     : undefined,
                   correction ? undefined : m.expected,
                 );
+                const checks = evaluate(
+                  snapshot.rules.map((r: any) => r.body),
+                  result.predicted,
+                );
+                const failed = checks.find((r) => !r.passed);
+                if (failed) throw Error('RULE_FAILED ' + failed.code);
                 return {
                   snapshot: { ...snapshot, stock },
                   index,
-                  result,
+                  result: { ...result, checks },
                   issues: [],
                   status: 'PENDING_APPROVAL',
                 };
@@ -218,6 +253,12 @@ export class Planner {
     const next = await this.solve(order.body.snapshot.request, order);
     check(next.result, 'Recalculation required: ' + next.issues.join(', '));
     const prev = order.body.snapshot;
+    check(
+      next.snapshot.capacity === prev.capacity &&
+        JSON.stringify(next.snapshot.rules.map((r: any) => r.id)) ===
+          JSON.stringify((prev.rules ?? []).map((r: any) => r.id)),
+      'Stale capacity or rules',
+    );
     for (const k of ['target', 'model', 'equipment', 'analysis', 'weight'])
       check(next.snapshot[k]?.id === prev[k]?.id, 'Stale ' + k);
     next.snapshot.stock.forEach((b: any, i: number) => {

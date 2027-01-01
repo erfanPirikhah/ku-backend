@@ -9,7 +9,7 @@ import { Reflector } from '@nestjs/core';
 import { DataSource, TransactionStartEvent, EntitySubscriberInterface } from 'typeorm';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
-export type Actor = { id: string; role: string; permissions: string[] };
+export type Actor = { id: string; role: string; roles?: string[]; permissions: string[] };
 export const digest = (s: string) => createHash('sha256').update(s).digest('hex');
 export function requirePermission(a: Actor, p: string) {
   if (!a.permissions.includes('*') && !a.permissions.includes(p)) throw new ForbiddenException(p);
@@ -40,7 +40,8 @@ export class Access implements CanActivate, EntitySubscriberInterface {
       actor = { id: 'bootstrap', role: 'SYSTEM_ADMIN', permissions: ['*'] };
     else {
       [actor] = await this.db.query(
-        'select u.id,u.role,r.permissions from op_users u join op_roles r on r.name=u.role where active and digest=$1',
+        `select u.id,u.role,array(select name from op_roles r where r.name=u.role or exists(select from additional_roles a where a.user_id=u.id and a.role=r.name)) roles,
+ array(select distinct unnest(r.permissions) from op_roles r where r.name=u.role or exists(select from additional_roles a where a.user_id=u.id and a.role=r.name)) permissions from op_users u where active and digest=$1 and (expires_at is null or expires_at>now())`,
         [digest(key)],
       );
       if (!actor) throw new UnauthorizedException();

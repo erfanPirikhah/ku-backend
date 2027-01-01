@@ -53,6 +53,7 @@ export function balance(
   capacity: string,
   base?: { kg: string; values: Composition },
   expected?: string,
+  measured = false,
 ) {
   const symbols = Object.keys(limits);
   if (!symbols.length) throw Error('MISSING_TARGET');
@@ -95,15 +96,16 @@ export function balance(
   const predicted = Object.fromEntries(
     symbols.map((s) => [s, mass[s].times(100).div(net).toFixed()]),
   );
-  for (const s of symbols) {
-    const { min, max, target } = limits[s],
-      v = mass[s].times(100);
-    if (
-      (min && v.lt(net.times(min))) ||
-      (max && v.gt(net.times(max))) ||
-      (!min && !max && target && !v.eq(net.times(target)))
-    )
-      throw Error('OUT_OF_RANGE ' + s);
-  }
+  if (!measured)
+    for (const s of symbols) {
+      const { min, max, target } = limits[s],
+        v = mass[s].times(100);
+      if (
+        (min && v.lt(net.times(min))) ||
+        (max && v.gt(net.times(max))) ||
+        (!min && !max && target && !v.eq(net.times(target)))
+      )
+        throw Error('OUT_OF_RANGE ' + s);
+    }
   return { lines, gross, net, mass, predicted };
 }

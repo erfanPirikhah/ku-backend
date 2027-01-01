@@ -1196,3 +1196,7 @@ codes, so no API behaviour changed.
 - 4.4 Device input contracts, XLSX preview/confirm, weight records, approval, override, audit, notifications, archive and reports. Business endpoints now require bearer credentials. See KUREBAN_ADMIN_TOKEN in .env.example.
 - 4.5 Combined verification passed Nest build, 40 unit and 29 HTTP tests. Development and runtime Docker targets built using an offline npm cache with a temporary build input. Six runtime HTTP probes passed. Default online builds failed. Intermediate stages were verified in groups.
 - Physical equipment, plant-approved models, policy and external providers remain blocked. Additional software gaps and acceptance limits are itemized in [the implementation report](KUREBAN_BACKEND_IMPLEMENTATION_REPORT.md). No production migration or frontend changes. Development paused for owner review.
+
+## Stage 5 — Plant controls and recalculation
+
+Implemented automatic revalidation and recalculation, configurable material pools and rules, actual balances, laboratory samples, target adoption, trip inspections, role-based notification receipts, independent approvals, expiring credentials, additional roles and filtered quality reports. Added migration 1764550000005-PlantControls. Passed 44 unit tests, 30 HTTP tests, migration up/down/up and six offline-built container probes. Direct quantometer connection was excluded. Plant acceptance, vendor protocols and approved configuration remain open. See [Stage 5 report](KUREBAN_BACKEND_IMPLEMENTATION_REPORT.md) and [document alignment](docs/EDE-FOUNDRY-AI-01.md).

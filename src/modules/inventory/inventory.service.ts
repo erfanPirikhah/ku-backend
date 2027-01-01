@@ -133,6 +133,11 @@ export class InventoryService {
       }
 
       if (isConsumption) {
+        const [managed] = await manager.query(
+          "select exists(select from revisions where (material_id=$1 or batch_id=$2) and kind in ('policy','qc') and (body->>'effective')::timestamptz<=clock_timestamp()) managed",
+          [batch.materialId, batchId],
+        );
+        if (managed.managed && dto.type===InventoryTransactionType.OUT) throw new ConflictException('Managed batch requires an issued melt instruction');
         const [held] = await manager.query(
           'SELECT coalesce(sum(planned),0) > $2::numeric AS conflict FROM reservations WHERE batch_id=$1 AND NOT released',
           [batchId, nextBalance],

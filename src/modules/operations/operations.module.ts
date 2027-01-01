@@ -1,5 +1,6 @@
 import {
   Module,
+  Logger,
   Controller,
   Get,
   Post,
@@ -109,6 +110,41 @@ function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
 @Injectable()
 export class Operations {
   constructor(readonly db: DataSource) {}
+  private timer?: NodeJS.Timeout;
+  private scanning = false;
+  onApplicationBootstrap() {
+    if (process.env.NODE_ENV !== 'test')
+      this.timer = setInterval(
+        () => void this.refreshAll().catch((e) => Logger.error(e.message, 'Recalculation')),
+        5000,
+      );
+  }
+  onModuleDestroy() {
+    clearInterval(this.timer);
+  }
+  async refreshAll() {
+    if (this.scanning) return;
+    this.scanning = true;
+    try {
+      const rows = await this.db.query(
+        "select id from melts where status in ('DRAFT','READY','IN_PROGRESS','WAITING_FOR_CORRECTION','CORRECTION_IN_PROGRESS') and exists(select from melt_events where melt_id=melts.id and kind='CALCULATION')",
+      );
+      for (const { id } of rows) {
+        try {
+          await this.onMelt(
+            { id: 'system', role: 'RECALCULATION', permissions: ['melt.calculate'] },
+            'melt.calculate',
+            id,
+            (w) => w.refresh(),
+          );
+        } catch (e) {
+          Logger.error(String(e), 'Recalculation ' + id);
+        }
+      }
+    } finally {
+      this.scanning = false;
+    }
+  }
   async run(actor: Actor, p: string, fn: (s: Session) => Promise<any>) {
     requirePermission(actor, p);
     try {
@@ -140,25 +176,33 @@ export class Operations {
   }
 }
 const sources = {
+  calibration: `select min(e.id::text) id,m.product_id,t.furnace_id,i.body#>>'{snapshot,model,id}' model_id,d.key symbol,count(*) samples,avg(d.value::numeric) bias,avg(abs(d.value::numeric)) mean_absolute_error from melt_events e join melts m on m.id=e.melt_id join trips t on t.id=m.trip_id join melt_events i on i.id=(e.body->>'instructionId')::uuid cross join lateral jsonb_each_text(e.body->'delta') d where e.kind='ANALYSIS' and e.body->>'definitive'='true' group by m.product_id,t.furnace_id,i.body#>>'{snapshot,model,id}',d.key`,
+  samples: 'select * from batch_samples',
+  inspections:
+    "select id,at created_at,current_data->>'id' trip_id,current_data->'details'->'inspection' inspection,actor from op_audit where entity='trips' and current_data->'details'->'inspection' is distinct from previous->'details'->'inspection'",
+  predictions: `select e.id,e.melt_id,m.product_id,t.furnace_id,m.trip_id,m.target_id,p.grade_id,e.created_at,e.body->>'sample' sample,e.body->'prediction' predicted,e.body->'values' measured,e.body->'delta' delta,e.body->'checks' checks from melt_events e join melts m on m.id=e.melt_id join trips t on t.id=m.trip_id join products p on p.id=m.product_id where e.kind='ANALYSIS'`,
   pendingQc: `select b.id,b.created_at,b.status,'QC_PENDING' kind,'BLOCKING' severity from material_batches b left join lateral(select body from revisions r where r.batch_id=b.id and kind='qc' and (body->>'effective')::timestamptz<=now() order by version desc limit 1) q on true where q.body->>'approved' is distinct from 'true'`,
   compliance: `with outcomes as (
- select m.product_id,m.id,case 
+ select m.product_id,m.id,t.furnace_id,exists(select from melt_events c where c.melt_id=m.id and c.kind='CALCULATION' and c.body#>>'{snapshot,request,kind}'='CORRECTION') corrected,case
  when e.body->>'definitive'='true' and not exists(select from jsonb_each_text(e.body->'comparison') where value='INVALID_DATA')
  and exists(select from jsonb_each_text(e.body->'comparison') where value in ('IN_RANGE','BELOW_RANGE','ABOVE_RANGE'))
  then not exists(select from jsonb_each_text(e.body->'comparison') where value in ('BELOW_RANGE','ABOVE_RANGE')) end as ok
- from melts m left join lateral(select body from melt_events where melt_id=m.id and kind='ANALYSIS' order by seq desc limit 1)e on true where m.status in ('COMPLETED','ARCHIVED'))
- select product_id id,product_id,count(*) total,count(ok) evaluated,count(*) filter(where ok) compliant,count(*) filter(where not ok) outside,100::numeric*count(*) filter(where ok)/nullif(count(ok),0) percentage from outcomes group by product_id`,
+ from melts m join trips t on t.id=m.trip_id join products p on p.id=m.product_id left join lateral(select body from melt_events where melt_id=m.id and kind='ANALYSIS' order by seq desc limit 1)e on true where m.status in ('COMPLETED','ARCHIVED'))
+ select product_id id,product_id,furnace_id,count(*) filter(where corrected) corrections,count(*) total,count(ok) evaluated,count(*) filter(where ok) compliant,count(*) filter(where not ok) outside,100::numeric*count(*) filter(where ok)/nullif(count(ok),0) percentage from outcomes group by product_id,furnace_id`,
   products: 'select * from products',
   trips: 'select * from trips',
   devices: 'select * from devices',
   revisions: 'select * from revisions',
-  melts: 'select m.*,t.furnace_id from melts m join trips t on t.id=m.trip_id',
+  melts:
+    'select m.*,p.grade_id,t.furnace_id from melts m join trips t on t.id=m.trip_id join products p on p.id=m.product_id',
   availability:
     "select b.id,b.status,b.current_quantity_kg-coalesce(sum(r.planned),0) available,not exists(select 1 from revisions v where v.batch_id=b.id and v.kind='qc') as new_batch from material_batches b left join reservations r on r.batch_id=b.id and not released group by b.id",
-  alerts: "select * from melt_events where kind='ALERT'",
+  alerts:
+    "select a.*,exists(select from melt_events r where r.melt_id=a.melt_id and r.kind='RESOLVED' and r.body->>'alertId'=a.id::text) resolved from melt_events a where a.kind='ALERT'",
   notifications: "select * from melt_events where kind='NOTIFICATION'",
   audit: 'select * from op_audit',
-  users: 'select id,username,role,display_name,active from op_users',
+  users:
+    'select id,username,role,display_name,active,expires_at,array(select role from additional_roles a where a.user_id=u.id) additional_roles from op_users u',
   roles: 'select name id,permissions from op_roles',
   consumption:
     'select e.id,e.melt_id,r.*,r.actual-r.planned difference from reservations r join melt_events e on e.id=r.instruction_id',
@@ -171,6 +215,8 @@ const paging = z.strictObject({
   status: str.optional(),
   productId: id.optional(),
   tripId: id.optional(),
+  gradeId: id.optional(),
+  targetId: id.optional(),
   furnaceId: id.optional(),
   from: date.optional(),
   to: date.optional(),
@@ -182,6 +228,95 @@ const paging = z.strictObject({
 @Controller('operations')
 export class OperationsController {
   constructor(private service: Operations) {}
+  @Post('melts/:id/rebase')
+  @endpoint('product.approve', 'Melt target revision adoption with fresh sampling', input.rebase)
+  rebase(
+    @Req() req: { actor: Actor },
+    @Param('id', ParseUUIDPipe) uuid: string,
+    @Body() value: unknown,
+  ) {
+    const b = parse(input.rebase, value);
+    return this.service.onMelt(req.actor, 'product.approve', uuid, (w) => w.rebase(b.reason));
+  }
+  @Post('batches/sample')
+  @endpoint('batch.approve', 'Record batch laboratory sample', input.batchSample)
+  recordSample(@Req() req: { actor: Actor }, @Body() value: unknown) {
+    const b = parse(input.batchSample, value);
+    return this.service.run(req.actor, 'batch.approve', (s) => s.batchSample(b));
+  }
+  @Post('trips/inspection')
+  @endpoint('furnace.configure', 'Record lining wear and effective capacity', input.inspection)
+  inspect(@Req() req: { actor: Actor }, @Body() value: unknown) {
+    const b = parse(input.inspection, value);
+    return this.service.run(req.actor, 'furnace.configure', (s) =>
+      s.one(
+        "with changed as (update trips t set capacity=$2, details=jsonb_set(details,'{inspection}',$3::jsonb) where id=$1 and ended is null and $2::numeric<=(select nominal_capacity_kg from furnaces where id=t.furnace_id) returning *) select * from changed",
+        b.tripId,
+        b.capacity,
+        { ...b, at: new Date() },
+      ),
+    );
+  }
+  @Post('products/amend')
+  @endpoint('product.manage', 'Amend product or deactivate', input.amend)
+  amend(@Req() req: { actor: Actor }, @Body() value: unknown) {
+    const b = parse(input.amend, value);
+    return this.service.run(req.actor, 'product.manage', (s) =>
+      s.one(
+        'with changed as (update products set name=$2,active=$3,notes=coalesce($4,notes) where id=$1 returning *) select * from changed',
+        b.productId,
+        b.name,
+        b.active,
+        b.notes,
+      ),
+    );
+  }
+  @Post('melts/:id/resolve')
+  @endpoint('production.approve', 'Melt alert resolution', input.resolve)
+  resolve(
+    @Req() req: { actor: Actor },
+    @Param('id', ParseUUIDPipe) uuid: string,
+    @Body() value: unknown,
+  ) {
+    const b = parse(input.resolve, value);
+    return this.service.onMelt(req.actor, 'production.approve', uuid, async (w) => {
+      check(
+        w.events.some((e) => e.id === b.alertId && e.kind === 'ALERT') &&
+          !w.events.some((e) => e.kind === 'RESOLVED' && e.body.alertId === b.alertId),
+        'Unknown or resolved alert',
+      );
+      return w.event('RESOLVED', b);
+    });
+  }
+  @Post('melts/:id/acknowledge')
+  @endpoint('report.read', 'Melt notification receipt', input.acknowledge)
+  acknowledge(
+    @Req() req: { actor: Actor },
+    @Param('id', ParseUUIDPipe) uuid: string,
+    @Body() value: unknown,
+  ) {
+    const b = parse(input.acknowledge, value);
+    return this.service.run(req.actor, 'report.read', async (s) => {
+      await s.one(
+        "select id from melt_events where id=$1 and melt_id=$2 and kind='NOTIFICATION' and (body->'recipients') ?| $3",
+        b.notificationId,
+        uuid,
+        req.actor.roles ?? [req.actor.role],
+      );
+      check(
+        !(
+          await s.query(
+            "select id from melt_events where melt_id=$1 and kind='ACKNOWLEDGED' and actor=$2 and body->>'notificationId'=$3",
+            uuid,
+            req.actor.id,
+            b.notificationId,
+          )
+        ).length,
+        'Already acknowledged',
+      );
+      return s.event(uuid, 'ACKNOWLEDGED', b);
+    });
+  }
   @Post('roles')
   @endpoint('access.manage', 'roles', input.role)
   role(@Req() req: { actor: Actor }, @Body() value: unknown) {
@@ -413,10 +548,38 @@ export class OperationsController {
   @endpoint('report.read', 'Melt dossier and ordered timeline', undefined, true)
   async report(@Param('id', ParseUUIDPipe) uuid: string, @Req() req: { actor: Actor }) {
     const s = new Session(this.service.db.manager, req.actor);
-    return {
-      melt: await s.one('select * from melts where id=$1', uuid),
-      timeline: await s.query('select * from melt_events where melt_id=$1 order by seq', uuid),
-    };
+    const melt = await s.one('select * from melts where id=$1', uuid);
+    const timeline = await s.query('select * from melt_events where melt_id=$1 order by seq', uuid);
+    if (!req.actor.permissions.some((p) => ['*', 'report.technical'].includes(p))) {
+      delete melt.details.target;
+      for (const e of timeline) {
+        if (e.kind === 'INSTRUCTION')
+          e.body = {
+            calculationId: e.body.calculationId,
+            lines: e.body.result.lines.map(({ batchId, batch, name, kg, warning }: any) => ({
+              batchId,
+              batch,
+              name,
+              kg,
+              warning,
+            })),
+          };
+        else if (
+          [
+            'ACTUAL_BALANCE',
+            'OVERRIDE',
+            'TARGET_CHANGED',
+            'RESERVED',
+            'PREVIEW',
+            'CALCULATION',
+            'ANALYSIS',
+            'NOTIFICATION',
+          ].includes(e.kind)
+        )
+          e.body = { status: e.body.status, blocked: e.body.blocked, sample: e.body.sample };
+      }
+    }
+    return { melt, timeline };
   }
   @Get(':resource')
   @endpoint(
@@ -435,6 +598,8 @@ export class OperationsController {
   ) {
     const name = parse(z.enum(Object.keys(sources)), resource) as keyof typeof sources;
     if (['users', 'roles', 'audit'].includes(name)) requirePermission(req.actor, 'access.manage');
+    if (['predictions', 'revisions', 'quality', 'samples', 'calibration'].includes(name))
+      requirePermission(req.actor, 'report.technical');
     const q = parse(paging, query);
     const where: string[] = [],
       args: unknown[] = [];
@@ -443,14 +608,40 @@ export class OperationsController {
       product_id: q.productId,
       furnace_id: q.furnaceId,
       trip_id: q.tripId,
+      grade_id: q.gradeId,
+      target_id: q.targetId,
       kind: q.kind,
       melt_id: q.meltId,
     }))
       if (v) where.push("to_jsonb(t)->>'" + field + "'=$" + args.push(v));
     if (q.from) where.push("(to_jsonb(t)->>'created_at')::timestamptz >= $" + args.push(q.from));
     if (q.to) where.push("(to_jsonb(t)->>'created_at')::timestamptz <= $" + args.push(q.to));
-    const sql =
-      ' from (' + sources[name] + ') t ' + (where.length ? 'where ' + where.join(' and ') : '');
+    let source = sources[name];
+    if (name === 'compliance') {
+      const filters = [];
+      args.length = 0;
+      where.length = 0;
+      for (const [field, value] of Object.entries({
+        'm.product_id': q.productId,
+        't.furnace_id': q.furnaceId,
+        'm.trip_id': q.tripId,
+        'm.target_id': q.targetId,
+        'p.grade_id': q.gradeId,
+        'm.id': q.meltId,
+        'm.status': q.status,
+      }))
+        if (value) filters.push(field + '=$' + args.push(value));
+      if (q.from) filters.push('m.created_at >= $' + args.push(q.from));
+      if (q.to) filters.push('m.created_at <= $' + args.push(q.to));
+      if (filters.length)
+        source = source.replace(
+          'where m.status in',
+          'where ' + filters.join(' and ') + ' and m.status in',
+        );
+    }
+    if (name === 'notifications' && !req.actor.permissions.includes('*'))
+      where.push("(body->'recipients') ?| $" + args.push(req.actor.roles ?? [req.actor.role]));
+    const sql = ' from (' + source + ') t ' + (where.length ? 'where ' + where.join(' and ') : '');
     const [{ total }] = await this.service.db.query('select count(*)::int total' + sql, args);
     const items = await this.service.db.query(
       'select *' +
@@ -465,6 +656,11 @@ export class OperationsController {
         (q.page - 1) * q.limit,
       args,
     );
+    if (
+      name === 'melts' &&
+      !req.actor.permissions.some((p) => ['*', 'report.technical'].includes(p))
+    )
+      for (const item of items) delete item.details.target;
     return {
       items,
       meta: { total, page: q.page, limit: q.limit, totalPages: Math.ceil(total / q.limit) },

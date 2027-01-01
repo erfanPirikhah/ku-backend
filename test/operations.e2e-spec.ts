@@ -5,6 +5,7 @@ import { DataSource } from 'typeorm';
 import { randomBytes } from 'crypto';
 import request from 'supertest';
 import { zipSync, strToU8 } from 'fflate';
+import { Operations } from '../src/modules/operations/operations.module';
 import { AppModule } from '../src/app.module';
 import { configureApp, setupSwagger } from '../src/app.setup';
 describe('Operations', () => {
@@ -58,6 +59,30 @@ describe('Operations', () => {
       .expect(200);
     await post('products', { unexpected: true }, 400);
   });
+  it('merges secondary role permissions, expires and rotates tokens', async () => {
+    await post('roles', { name: 'qa-primary', permissions: [] });
+    await post('roles', { name: 'qa-secondary', permissions: ['report.read'] });
+    const account = {
+      username: 'qa-expiry',
+      displayName: 'QA',
+      role: 'qa-primary',
+      additionalRoles: ['qa-secondary'],
+      active: true,
+    };
+    const user = await post('users', account);
+    const get = (key: string) =>
+      server()
+        .get(base + 'products')
+        .set('Authorization', 'Bearer ' + key);
+    await get(user.token).expect(200);
+    await server()
+      .get(base + 'predictions')
+      .set('Authorization', 'Bearer ' + user.token)
+      .expect(403);
+    const expired = await post('users', { ...account, expiresAt: '2000-01-01T00:00:00Z' });
+    await get(expired.token).expect(401);
+    await get(user.token).expect(401);
+  });
   it('executes charge and correction and archives the dossier', async () => {
     if (!String(db.options.database).endsWith('_test')) throw Error('Test DB only');
     await db.query('truncate grades,chemical_elements,furnaces,material_categories cascade');
@@ -103,6 +128,18 @@ describe('Operations', () => {
     await rev('equipment', { furnaceId, operational: true, scale: null, spectrometer: deviceId });
     await rev('target', { productId, limits: { X: { min: '5', max: '10' } } });
     await rev('policy', { materialId, allowed: true, variable: false });
+    const lab = {
+      sample: 'test',
+      sampled: effective,
+      measured: effective,
+      values: { X: '10' },
+      stage: 'receipt',
+      certificate: 'test',
+      batchId,
+      definitive: true,
+    };
+    await post('batches/sample', lab);
+    await post('batches/sample', lab, 409);
     await rev('qc', { batchId, approved: true, sample: 'test', certificate: 'test' });
     const tripId = (await post('trips', { furnaceId, capacity: '8', code: '1', state: 'test' })).id;
     const create = () => post('melts', { tripId, productId, expected: '1', shift: 'test' });
@@ -124,7 +161,31 @@ describe('Operations', () => {
       rules: [],
       deviation: 'BLOCKING',
     });
-    const order = await act('calculation', { kind: 'CHARGE' });
+    const worker = app.get(Operations);
+    await worker.refreshAll();
+    const latest = async () =>
+      (
+        await db.query(
+          "select * from melt_events where melt_id=$1 and kind='INSTRUCTION' order by seq desc limit 1",
+          [m.id],
+        )
+      )[0];
+    const first = await latest();
+    expect(first.actor).toBe('system');
+    await post('products/amend', { productId, name: 'revised', active: true });
+    await post('trips/inspection', { tripId, capacity: '7', wear: 'fixture', reason: 'survey' });
+    await worker.refreshAll();
+    const order = await latest();
+    expect(order.id).not.toBe(first.id);
+    expect(order.body.snapshot.capacity).toBe('7.000');
+    await worker.refreshAll();
+    expect((await latest()).id).toBe(order.id);
+    await act('decision', { instructionId: first.id, action: 'APPROVE', reason: 'stale' }, 409);
+    const alert = (
+      await db.query("select id from melt_events where melt_id=$1 and kind='ALERT'", [m.id])
+    )[0];
+    await act('resolve', { alertId: alert.id, reason: 'configured' });
+    await act('resolve', { alertId: alert.id, reason: 'configured' }, 409);
     expect(order.kind).toBe('INSTRUCTION');
     const replacement = await act('override', {
       instructionId: order.id,
@@ -204,16 +265,85 @@ describe('Operations', () => {
       .get(base + 'melts/' + m.id)
       .set('Authorization', auth)
       .expect(200);
+    const notice = report.body.data.timeline.find((e: any) => e.kind === 'NOTIFICATION');
+    await post('roles', { name: 'SENIOR_MANAGER', permissions: ['report.read'] });
+    const manager = await post('users', {
+      username: 'lead',
+      displayName: 'Lead',
+      role: 'SENIOR_MANAGER',
+      active: true,
+    });
+    const inbox = await server()
+      .get(base + 'notifications')
+      .set('Authorization', 'Bearer ' + manager.token)
+      .expect(200);
+    expect(inbox.body.data.items[0].id).toBe(notice.id);
+    await server()
+      .post(base + path + 'acknowledge')
+      .set('Authorization', 'Bearer ' + manager.token)
+      .send({ notificationId: notice.id })
+      .expect(201);
+    const restricted = await server()
+      .get(base + 'melts/' + m.id)
+      .set('Authorization', 'Bearer ' + manager.token)
+      .expect(200);
+    expect(
+      restricted.body.data.timeline.find((e: any) => e.kind === 'INSTRUCTION').body.snapshot,
+    ).toBeUndefined();
     expect(report.body.data.timeline.map((e: any) => e.kind)).toContain('NOTIFICATION');
     expect(
       (await db.query('select current_quantity_kg from material_batches where id=$1', [batchId]))[0]
         .current_quantity_kg,
     ).toBe('3.000');
+    await rev('rule', {
+      productId,
+      code: 'XMAX',
+      name: 'test',
+      type: 'LINEAR',
+      parameters: { X: '1', max: '10' },
+      active: true,
+    });
+    await rev('model', {
+      productId,
+      furnaceId,
+      status: 'APPROVED',
+      algorithm: 'NET_MASS_AND_ABSOLUTE_ELEMENT_RECOVERY',
+      charge: [],
+      chargePool: plan,
+      correction: [],
+      rules: ['XMAX'],
+      deviation: 'BLOCKING',
+      approvalRoles: ['qc', 'manager'],
+    });
+    const poolOrder = await post('melts/' + n.id + '/calculation', { kind: 'CHARGE' });
+    expect(poolOrder.body.result.checks[0].passed).toBe(true);
+    for (const role of ['qc', 'manager']) {
+      await post('roles', { name: role, permissions: ['instruction.manage', 'charge.approve'] });
+      const reviewer = await post('users', {
+        role,
+        username: role,
+        displayName: role,
+        active: true,
+      });
+      const res = await server()
+        .post(base + 'melts/' + n.id + '/decision')
+        .set('Authorization', 'Bearer ' + reviewer.token)
+        .send({ instructionId: poolOrder.id, action: 'APPROVE', reason: 'review' })
+        .expect(201);
+      expect(res.body.data.kind).toBe(role === 'qc' ? 'SIGNOFF' : 'DECISION');
+    }
+    await post('melts/'+n.id+'/decision',{instructionId:poolOrder.id,action:'CANCEL',reason:'change'});
+    const nextTarget=await rev('target',{productId,limits:{X:{min:'5',max:'10'}}});
+    const adopted=await post('melts/'+n.id+'/rebase',{reason:'review'});
+    expect(adopted.body.target.id).toBe(nextTarget.id);
     await post('melts/' + n.id + '/transition', { status: 'CANCELLED', reason: 'fixture' });
     await post('trips/close', { tripId });
     for (const resource of [
       'melts',
       'quality',
+      'predictions',
+      'inspections',
+      'compliance?gradeId=' + gradeId + '&furnaceId=' + furnaceId,
       'compliance',
       'consumption',
       'availability',
@@ -229,6 +359,11 @@ describe('Operations', () => {
       expect(r.body.data.meta.page).toBe(1);
       if (resource === 'compliance') expect(r.body.data.items[0].compliant).toBe('1');
     }
+    const metrics = await server()
+      .get(base + 'calibration')
+      .set('Authorization', auth)
+      .expect(200);
+    expect(metrics.body.data.items[0].samples).toBe('2');
     const fresh = (await post('trips', { furnaceId, capacity: '8', code: '2', state: 'new' })).id;
     expect(
       (await post('melts', { tripId: fresh, productId, expected: '1', shift: 'test' })).number,

@@ -1,5 +1,32 @@
 # Kureban backend implementation report
 
+## Stage 5 · Plant controls and recalculation
+
+This section supersedes the Stage 4 baseline below. See [the current ten-area assessment](docs/EDE-FOUNDRY-AI-01.md) and [the integration guide](docs/frontend-integration/index.html#/operations). Direct quantometer integration was explicitly excluded. The physical scale protocol, factory configuration, ERP and external signatures remain provider or plant decisions. This release has not been accepted for live production.
+
+Migration 1764550000005-PlantControls adds batch_samples, additional_roles, optional credential expiration and lookup indexes. Apply all six migrations before startup. Existing clients should review the new report.technical permission and the restriction on manual OUT for batches with effective material policies or QC records. Stock adjustments remain available to authorized warehouse users.
+
+### Added routes under /api/operations
+
+| POST | Permission | Effect |
+|---|---|---|
+| batches/sample | batch.approve | Store a laboratory sample and its batch analyses in one transaction |
+| products/amend | product.manage | Rename or deactivate product |
+| trips/inspection | furnace.configure | Update effective capacity within nominal limit and record wear |
+| melts/:id/resolve | production.approve | Record alert resolution without bypassing validation |
+| melts/:id/acknowledge | report.read and recipient role | Record notification receipt |
+| melts/:id/rebase | product.approve | Adopt a newer target, requiring fresh sampling after execution |
+
+GET projections now include samples, inspections, predictions and calibration. Compliance aggregates by product and furnace after filtering. Prediction error is measured minus predicted, in percentage points. New configuration supports ordered independent approvals, recipient roles, optional production reference enforcement, linear and ratio checks, optional per-coefficient metadata and material pools.
+
+A five-second polling interval in normal application mode rechecks pending calculations. The timer interval is not a latency guarantee. Invalidated orders release their reservations and require new approval. Failed calculations retry without appending identical failures. Only an explicit initial calculation starts this process. No physical furnace is actuated by this backend. Operators should reconcile any physical work already under way before applying a replacement. Search is bounded at 1,000 templates, weight variants and batch trials respectively. Each line uses a single batch. Only configured target elements participate. The worker shares a transaction lock with operational writes, so throughput requires site testing.
+
+Verification on a disposable PostgreSQL 16 database passed the sixth migration up/down/up, Nest build, 44 unit and 30 HTTP tests. The worker was exercised through its scan method. Both Docker targets built with the offline cache method described below. Six container HTTP probes returned 200. The documentation check loaded 20 pages and matched all 31 operations routes. No real plant parameters, device connections or customer database were used.
+
+---
+
+## Historical Stage 4 report
+
 ## 1. Executive summary
 
 **PARTIALLY_COMPLETED** · 2027-01-01. The attached master task was the available specification. A separate EDE-FOUNDRY-AI-01 edition was not present in the workspace. This is a tested backend workflow for review. Production release requires the decisions and engineering work in sections 7–11. No operational metallurgical data was seeded.

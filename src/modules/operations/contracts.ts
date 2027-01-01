@@ -42,6 +42,16 @@ const line = z.strictObject({
   kg: positive,
   increments: z.strictObject({ step: positive, ceiling: positive }).optional(),
   recovery: z.record(symbol, fraction),
+  provenance: z
+    .record(
+      z.union([symbol, z.literal('loss')]),
+      z.strictObject({
+        source: str,
+        status: z.enum(['ASSUMED', 'INITIAL_DATA', 'MEASURED', 'CALIBRATED', 'APPROVED']),
+        version: str,
+      }),
+    )
+    .optional(),
   loss: fraction,
 });
 export const recipe = z
@@ -67,6 +77,7 @@ export const definitions = {
     ...approved,
     furnaceId: id,
     operational: z.boolean(),
+    requireOrder: z.boolean().optional(),
     scale: id.nullable(),
     spectrometer: id.optional(),
     manufacturer: str.optional(),
@@ -104,6 +115,10 @@ export const definitions = {
     furnaceId: id,
     status: z.enum(['ASSUMED', 'INITIAL_DATA', 'MEASURED', 'CALIBRATED', 'APPROVED', 'INACTIVE']),
     algorithm: z.literal('NET_MASS_AND_ABSOLUTE_ELEMENT_RECOVERY'),
+    chargePool: recipe.optional(),
+    correctionPool: recipe.optional(),
+    approvalRoles: z.array(str).min(1).max(10).optional(),
+    notificationRoles: z.array(str).min(2).optional(),
     charge: z.array(recipe).max(100),
     correction: z.array(recipe).max(100),
     rules: z.array(str),
@@ -129,7 +144,14 @@ export const sample = z.strictObject({
 });
 export const input = {
   role: z.strictObject({ name: str, permissions: z.array(z.string().regex(/^[a-z]+\.[a-z]+$/)) }),
-  user: z.strictObject({ username: str, displayName: str, role: str, active: z.boolean() }),
+  user: z.strictObject({
+    username: str,
+    displayName: str,
+    role: str,
+    active: z.boolean(),
+    additionalRoles: z.array(str).max(32).optional(),
+    expiresAt: date.optional(),
+  }),
   product: z.strictObject({
     gradeId: id,
     name: str,
@@ -192,8 +214,18 @@ export const input = {
     instructionId: id,
     reason: str,
     document: str,
-    alternative: z.number().int().nonnegative().max(99),
+    alternative: z.number().int().nonnegative().max(999),
   }),
+  batchSample: sample.extend({
+    batchId: id,
+    certificate: str,
+    values: values.refine((v) => Object.values(v).every((x) => /^\d+(\.\d{1,4})?$/.test(x))),
+  }),
+  inspection: z.strictObject({ tripId: id, capacity: positive, wear: str, reason: str }),
+  amend: z.strictObject({ productId: id, name: str, active: z.boolean(), notes: str.optional() }),
+  rebase: z.strictObject({ reason: str }),
+  resolve: z.strictObject({ alertId: id, reason: str }),
+  acknowledge: z.strictObject({ notificationId: id }),
   ...definitions,
 };
 export type Body<K extends keyof typeof input> = z.infer<(typeof input)[K]>;

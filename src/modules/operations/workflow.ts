@@ -1,7 +1,9 @@
 import { Session, check } from './session';
 import { Body, D } from './contracts';
 import { Planner } from './planner';
-import { compare } from './balance';
+import { ConflictException } from '@nestjs/common';
+import { evaluate } from './rules';
+import { balance, compare } from './balance';
 import { requirePermission } from './access';
 export class Workflow {
   readonly planner: Planner;
@@ -31,6 +33,78 @@ export class Workflow {
       status: action?.kind === 'EXECUTED' ? 'EXECUTE' : (action?.body.action ?? 'PENDING'),
     };
   }
+  async refresh() {
+    const calc = this.last('CALCULATION');
+    if (this.last('TARGET_CHANGED')?.seq > calc?.seq) return;
+    if (!calc || calc.seq < (this.last('EXECUTED')?.seq ?? 0)) return;
+    const { order, status } = this.current();
+    const open = order && ['PENDING', 'APPROVE', 'ISSUE'].includes(status);
+    if (!open && (calc.body.status !== 'BLOCKED' || this.last('DECISION')?.seq > calc.seq)) return;
+    const request = { ...(open ? order : calc).body.snapshot.request };
+    if (request.kind === 'CORRECTION') request.analysisId = this.last('ANALYSIS')?.id;
+    if (open) {
+      try {
+        await this.planner.verify(order);
+        return;
+      } catch (e) {
+        if (!(e instanceof ConflictException)) throw e;
+      }
+      await this.release(order.id);
+      this.events.push(
+        await this.event('DECISION', {
+          action: 'CANCEL',
+          instructionId: order.id,
+          reason: 'INPUT_CHANGED',
+        }),
+      );
+      this.m.status = request.kind === 'CHARGE' ? 'DRAFT' : 'WAITING_FOR_CORRECTION';
+      await this.state(this.m.status);
+    }
+    const target = await this.s.latest('target', this.m.product_id);
+    if (target && target.id !== this.m.target_id && request.kind === 'CHARGE') {
+      await this.event('TARGET_CHANGED', { previous: this.m.details.target, target });
+      this.m.target_id = target.id;
+      this.m.details.target = target;
+      await this.s.query(
+        'update melts set target_id=$2,details=$3 where id=$1',
+        this.m.id,
+        target.id,
+        this.m.details,
+      );
+    }
+    const solution = await this.planner.solve(request);
+    if (
+      !open &&
+      !solution.result &&
+      JSON.stringify(solution.issues) === JSON.stringify(calc.body.issues) &&
+      ['target', 'model', 'equipment', 'analysis', 'weight'].every(
+        (k) => solution.snapshot[k]?.id === calc.body.snapshot[k]?.id,
+      )
+    )
+      return;
+    await this.event('RECALCULATED', { previous: calc.id, reason: 'INPUT_CHANGED' });
+    return this.calculate(request, undefined, solution);
+  }
+  async rebase(reason: string) {
+    const { order, status } = this.current();
+    check(
+      !order || ['CANCEL', 'REJECT', 'EXECUTE'].includes(status),
+      'Cancel open instruction first',
+    );
+    const target = await this.s.latest('target', this.m.product_id);
+    check(target && target.id !== this.m.target_id, 'Target unchanged');
+    const previous = this.m.details.target;
+    this.m.details.target = target;
+    const next = this.last('EXECUTED') ? 'WAITING_FOR_ANALYSIS' : 'DRAFT';
+    await this.s.query(
+      'update melts set target_id=$2,details=$3,status=$4 where id=$1',
+      this.m.id,
+      target.id,
+      this.m.details,
+      next,
+    );
+    return this.event('TARGET_CHANGED', { previous, target, reason });
+  }
   async transition(b: Body<'transition'>) {
     const { order, status } = this.current();
     const from = this.m.status;
@@ -49,6 +123,18 @@ export class Workflow {
         'Final analysis and closed instructions required',
       );
       check(!a.body.blocked, 'Blocking analysis');
+      const target = await this.s.latest('target', this.m.product_id);
+      check(target?.id === this.m.target_id, 'Target changed, review required');
+      const model = await this.s.latest('model', this.m.product_id + '/' + this.m.furnace_id);
+      check(
+        model?.body.status === 'APPROVED' && a.body.modelId === model.id,
+        'Review current model before closing',
+      );
+      for (const rule of a.body.rules ?? [])
+        check(
+          (await this.s.latest('rule', this.m.product_id + '/' + rule.body.code))?.id === rule.id,
+          'Rule changed, new analysis required',
+        );
       check(
         this.events.some(
           (e) =>
@@ -68,7 +154,11 @@ export class Workflow {
     await this.state(b.status);
     return this.event(b.status, b);
   }
-  async calculate(b: Body<'calculation'>, override?: Body<'override'>) {
+  async calculate(
+    b: Body<'calculation'>,
+    override?: Body<'override'>,
+    prepared?: Awaited<ReturnType<Planner['solve']>>,
+  ) {
     const { order, status } = this.current();
     check(
       this.m.status === (b.kind === 'CHARGE' ? 'DRAFT' : 'WAITING_FOR_CORRECTION'),
@@ -78,7 +168,7 @@ export class Workflow {
       !order || ['CANCEL', 'REJECT', 'EXECUTE'].includes(status) || override,
       'Cancel previous instruction first',
     );
-    const solution = await this.planner.solve(b, undefined, override?.alternative);
+    const solution = prepared ?? (await this.planner.solve(b, undefined, override?.alternative));
     const calc = await this.event('CALCULATION', solution);
     if (!solution.result) {
       await this.event('ALERT', {
@@ -102,7 +192,10 @@ export class Workflow {
         permission: 'production.override',
       });
       await this.event('NOTIFICATION', {
-        recipients: ['PRODUCTION_MANAGER', 'QUALITY_CONTROL'],
+        recipients: solution.snapshot.model.body.notificationRoles ?? [
+          'SENIOR_MANAGER',
+          'QUALITY_CONTROL_MANAGER',
+        ],
         reason: override.reason,
         calculationId: calc.id,
       });
@@ -149,7 +242,27 @@ export class Workflow {
       if (!charge) await this.state('CORRECTION_IN_PROGRESS');
     } else {
       check(status === 'PENDING', 'Not pending');
-      if (b.action === 'APPROVE') await this.planner.verify(order);
+      if (b.action === 'APPROVE') {
+        await this.planner.verify(order);
+        const roles: string[] = order.body.snapshot.model.body.approvalRoles ?? [];
+        if (roles.length) {
+          const approvals = this.events.filter(
+            (e) => e.kind === 'SIGNOFF' && e.body.instructionId === order.id,
+          );
+          check(
+            (this.s.actor.roles ?? [this.s.actor.role]).includes(roles[approvals.length]) &&
+              !approvals.some((e) => e.actor === this.s.actor.id) &&
+              order.actor !== this.s.actor.id,
+            'Independent reviewer required',
+          );
+          const sign = await this.event('SIGNOFF', {
+            ...b,
+            reviewRole: roles[approvals.length],
+            level: approvals.length + 1,
+          });
+          if (approvals.length + 1 < roles.length) return sign;
+        }
+      }
     }
     return this.event('DECISION', b);
   }
@@ -196,6 +309,34 @@ export class Workflow {
         actual,
       );
     }
+    const snapshot = order.body.snapshot;
+    const actualPlan = lines.map((l: any) => ({ ...l, kg: b.actual[l.batchId] }));
+    const result = balance(
+      snapshot.target.body.limits,
+      actualPlan,
+      snapshot.stock,
+      this.m.capacity,
+      snapshot.analysis
+        ? { kg: snapshot.weight.body.kg, values: snapshot.analysis.body.values }
+        : undefined,
+      undefined,
+      true,
+    );
+    const checks = evaluate(
+      (snapshot.rules ?? []).map((r: any) => r.body),
+      result.predicted,
+    );
+    const comparison = compare(snapshot.target.body.limits, result.predicted);
+    await this.event('ACTUAL_BALANCE', { instructionId: order.id, result, comparison, checks });
+    if (
+      checks.some((r) => !r.passed) ||
+      Object.values(comparison).some((v) => ['ABOVE_RANGE', 'BELOW_RANGE'].includes(v))
+    )
+      await this.event('ALERT', {
+        severity: 'BLOCKING',
+        reason: 'ACTUAL_DEVIATION',
+        instructionId: order.id,
+      });
     await this.state('WAITING_FOR_ANALYSIS');
     return this.event('EXECUTED', { ...b, differences });
   }
@@ -248,7 +389,25 @@ export class Workflow {
         { min: l.minimum_percentage, max: l.maximum_percentage, target: l.target_percentage },
       ]),
     );
-    const prediction = this.last('INSTRUCTION').body.result.predicted;
+    const prediction =
+      this.last('ACTUAL_BALANCE')?.body.result.predicted ??
+      this.last('INSTRUCTION').body.result.predicted;
+    const rules = [];
+    for (const code of model?.body.rules ?? []) {
+      const rule = await this.s.latest('rule', this.m.product_id + '/' + code);
+      rules.push(rule ?? { body: { code, active: false } });
+    }
+    let checks;
+    try {
+      checks = evaluate(
+        rules.map((r: any) => r.body),
+        b.values,
+      );
+    } catch {
+      checks = [{ code: 'INVALID_RULE_INPUT', passed: false }];
+    }
+    const failed = checks.some((r) => !r.passed);
+    if (failed) await this.event('ALERT', { severity: 'BLOCKING', checks, sample: b.sample });
     const delta = Object.fromEntries(
       Object.keys(prediction)
         .filter((k) => b.values[k])
@@ -263,7 +422,12 @@ export class Workflow {
       sequence: this.events.filter((e) => e.kind === 'ANALYSIS').length + 1,
       source: kind === 'confirm' ? 'EXCEL_IMPORT' : 'DIRECT_DEVICE',
       comparison,
+      instructionId: this.last('INSTRUCTION').id,
+      rules,
+      modelId: model?.id,
+      checks,
       blocked:
+        failed ||
         Object.values(comparison).includes('INVALID_DATA') ||
         (deviation && severity === 'BLOCKING'),
     });

@@ -3,7 +3,7 @@ KD.page({
   title: 'عملیات ذوب و دسترسی',
   eyebrow: 'راهنمای پیاده‌سازی',
   group: 'راهنمای پیاده‌سازی',
-  summary: 'راهنمای ۲۵ عملیات از ایجاد نقش و تعریف هدف محصول تا صدور دستور، تأیید نمونه، مصرف مواد و بستن پرونده.',
+  summary: 'راهنمای ۳۱ عملیات از ایجاد نقش و تعریف هدف محصول تا صدور دستور، تأیید نمونه، مصرف مواد و بستن پرونده.',
   html: `
     <h2 id="access">دسترسی و قرارداد داده</h2>
     <p>پیشوند پیش‌فرض <code dir="ltr">/api/operations/</code> است. در همه درخواست‌های کسب‌وکار، حتی نمونه‌های قدیمی، هدر <code dir="ltr">Authorization: Bearer &lt;token&gt;</code> بفرستید. کلید اولیه مدیر در محیط سرور می‌ماند. ثبت دوباره نام کاربری توکن قبلی را باطل می‌کند. توکن تازه فقط در پاسخ همان درخواست برمی‌گردد.</p>
@@ -22,6 +22,16 @@ KD.page({
     <h2 id="samples">آنالیز و وزن</h2>
     <p>دریافت HTTP به معنای اتصال فیزیکی دستگاه نیست. دستگاه آنالیز باید به کوره مرتبط باشد. برای ورود Excel، فایل XLSX تا ۱ MiB را با multipart/form-data به preview بفرستید. پیش‌فرض اولین شیت و ستون‌های symbol و value است. پس از نمایش مقادیر، شناسه رویداد را در previewId به confirm بفرستید. شناسه نمونه در ذوب تکرارپذیر نیست.</p>
     <p>برای کوره بدون لودسل، scale را در نسخه تجهیزات برابر null بگذارید و deviceId را از درخواست وزن حذف کنید. برای لودسل، شناسه تنظیم‌شده و مجوز device.ingest لازم است. وزن ESTIMATED برای اصلاح پذیرفته نمی‌شود.</p>
+    <h2 id="refresh">بازمحاسبه و تأیید</h2>
+    <p>سرور در اجرای عادی هر پنج ثانیه محاسبات باز و مسدود را بررسی می‌کند. این فاصله تضمین زمان پاسخ نیست. با نامعتبر شدن دستور، رزرو آزاد می‌شود و نسخه قبلی در تاریخچه می‌ماند. وضعیت تازه را از پرونده بخوانید. دستور جایگزین باید دوباره تأیید و صادر شود. تغییر مقدار مصرف در اجرا هم با رویداد ACTUAL_BALANCE ثبت می‌شود.</p>
+    <p>پیش از اجرای شارژ، نسخه تازه هدف در بازمحاسبه پذیرفته می‌شود. پس از اجرا، برای پذیرش هدف جدید باید دستور باز را لغو کنید، با rebase علت را ثبت کنید و نمونه تازه بگیرید. اگر هدف قبلی مبنای تولید بوده، سوابق آن را در timeline ببینید.</p>
+    <p>در مدل، chargePool و correctionPool آرایه‌هایی از ردیف‌های مجاز به همان شکل یک recipe هستند. ابتدا گزینه‌های صریح سپس زیرمجموعه‌های مخزن به ترتیب تعداد مواد بررسی می‌شوند. سقف هر یک از تعداد الگوها، حالت‌های وزنی و آزمون‌های بچ ۱۰۰۰ است. SEARCH_LIMIT یعنی جست‌وجو کامل نشده است. هر ردیف از یک بچ تأمین می‌شود.</p>
+    <p>برای ردیابی جداگانه، provenance را با کلید loss و نمادهای recovery بفرستید. هر مقدار شامل source، version و status است. در صورت ارسال فقط وضعیت APPROVED برای همه آن‌ها پذیرفته می‌شود. اگر این بخش ارسال نشود، تأیید در سطح مدل اعمال می‌شود.</p>
+    <p>در revisions/rule نوع LINEAR جمع وزنی مقادیر عناصر و RATIO همان جمع تقسیم بر عنصر denominator است. parameters شامل ضرایب رشته‌ای با کلید نماد عنصر و حداقل یکی از min یا max است. کدهای قواعد را در rules مدل قرار دهید. تمام عناصر مورد استفاده باید در هدف محصول تعریف شده باشند. هیچ فرمول تخصصی پیش‌فرضی وجود ندارد.</p>
+    <p>در مدل، approvalRoles ترتیب نقش‌های تأییدکننده را تعیین می‌کند. هر تأییدکننده باید حسابی مستقل از صادرکننده دستور و مراحل قبلی داشته باشد. تا آخرین مرحله، پاسخ SIGNOFF است. notificationRoles برای اعلان جایگزینی به کار می‌رود. پیش‌فرض نقش‌های SENIOR_MANAGER و QUALITY_CONTROL_MANAGER است. نقش گیرنده باید report.read داشته باشد. اعلان درون سامانه است.</p>
+    <p>برای کاربران، additionalRoles آرایه نقش‌های تکمیلی و expiresAt زمان اختیاری انقضاست. در ثبت مجدد، نقش‌ها و انقضا را دوباره ارسال کنید. دسترسی report.technical علاوه بر report.read برای جزئیات فنی پرونده و فهرست‌های quality، revisions، predictions، samples و calibration لازم است.</p>
+    <p>در revisions/equipment با requireOrder می‌توان ثبت شناسه سفارش را الزامی کرد. در batches/sample مقادیر آزمایشگاه تا چهار رقم اعشار پذیرفته می‌شود. نمونه قطعی جای تأیید QC را نمی‌گیرد. برای بچ دارای سیاست ماده یا سابقه QC مؤثر، OUT دستی مجاز نیست. ADJUSTMENT برای اصلاح دفتر انبار باقی مانده است.</p>
+    <p>گزارش inspections تاریخچه ظرفیت و فرسایش سفر است. predictions اختلاف آنالیز با پیش‌بینی مصرف واقعی را نشان می‌دهد. calibration تعداد نمونه‌های قطعی، میانگین اختلاف و میانگین قدر مطلق خطا را به تفکیک عنصر، محصول، کوره و نسخه مدل می‌دهد. برای melts و compliance فیلترهای gradeId، targetId، furnaceId، productId، tripId، from و to در دسترس‌اند. در compliance تاریخ، زمان ایجاد ذوب است.</p>
     <h2 id="routes">مسیرها و فیلدهای درخواست</h2>
     <p>علامت سؤال کنار نام فیلد یعنی اختیاری. برای ساختار تو در تو و مقادیر مجاز، بخش operations در Swagger را ببینید. درخواست‌های POST موفق ۲۰۱ و GET موفق ۲۰۰ برمی‌گردانند.</p>
     ${KD.table(['کاربرد','مسیر نسبی','فیلدها','مجوز پایه'],[
@@ -34,7 +44,7 @@ KD.page({
   [
     "ثبت کاربر و چرخش توکن",
     "<code dir=\"ltr\">POST users</code>",
-    "<code dir=\"ltr\">username, displayName, role, active</code>",
+    "<code dir=\"ltr\">username, displayName, role, active, additionalRoles?, expiresAt?</code>",
     "<code dir=\"ltr\">access.manage</code>"
   ],
   [
@@ -70,13 +80,13 @@ KD.page({
   [
     "تنظیمات کوره",
     "<code dir=\"ltr\">POST revisions/equipment</code>",
-    "<code dir=\"ltr\">source, effective, notes?, furnaceId, operational, scale, spectrometer?, manufacturer?, model?, type?, power?, specs?</code>",
+    "<code dir=\"ltr\">source, effective, notes?, furnaceId, operational, requireOrder?, scale, spectrometer?, manufacturer?, model?, type?, power?, specs?</code>",
     "<code dir=\"ltr\">furnace.configure</code>"
   ],
   [
     "مدل محاسبه",
     "<code dir=\"ltr\">POST revisions/model</code>",
-    "<code dir=\"ltr\">source, effective, notes?, productId, furnaceId, status, algorithm, charge, correction, rules, deviation</code>",
+    "<code dir=\"ltr\">source, effective, notes?, productId, furnaceId, status, algorithm, chargePool?, correctionPool?, approvalRoles?, notificationRoles?, charge, correction, rules, deviation</code>",
     "<code dir=\"ltr\">model.approve</code>"
   ],
   [
@@ -174,15 +184,51 @@ KD.page({
     "<code dir=\"ltr\">GET :resource</code>",
     "<code dir=\"ltr\">page?, limit?, sort?</code>",
     "<code dir=\"ltr\">report.read</code>"
+  ],
+  [
+    "نمونه آزمایشگاه بچ",
+    "<code dir=\"ltr\">POST batches/sample</code>",
+    "<code dir=\"ltr\">sample, stage, sampled, measured, definitive, notes?, batchId, certificate, values</code>",
+    "<code dir=\"ltr\">batch.approve</code>"
+  ],
+  [
+    "ویرایش محصول",
+    "<code dir=\"ltr\">POST products/amend</code>",
+    "<code dir=\"ltr\">productId, name, active, notes?</code>",
+    "<code dir=\"ltr\">product.manage</code>"
+  ],
+  [
+    "بازرسی سفر",
+    "<code dir=\"ltr\">POST trips/inspection</code>",
+    "<code dir=\"ltr\">tripId, capacity, wear, reason</code>",
+    "<code dir=\"ltr\">furnace.configure</code>"
+  ],
+  [
+    "ثبت رسیدگی به هشدار",
+    "<code dir=\"ltr\">POST melts/:id/resolve</code>",
+    "<code dir=\"ltr\">alertId, reason</code>",
+    "<code dir=\"ltr\">production.approve</code>"
+  ],
+  [
+    "تأیید دریافت اعلان",
+    "<code dir=\"ltr\">POST melts/:id/acknowledge</code>",
+    "<code dir=\"ltr\">notificationId</code>",
+    "<code dir=\"ltr\">report.read</code>"
+  ],
+  [
+    "پذیرش هدف جدید",
+    "<code dir=\"ltr\">POST melts/:id/rebase</code>",
+    "<code dir=\"ltr\">reason</code>",
+    "<code dir=\"ltr\">product.approve</code>"
   ]
 ])}
     <h2 id="reports">گزارش و پیگیری</h2>
-    <p>پرونده شامل melt و timeline به ترتیب seq است. پس از خطای ۴۰۹، وضعیت فعلی را بخوانید. برای محاسبه مجدد، ابتدا دستور باز را لغو کنید. تغییر هدف به ایجاد ذوب تازه نیاز دارد.</p>
+    <p>پرونده شامل melt و timeline به ترتیب seq است. پس از خطای ۴۰۹، وضعیت فعلی را بخوانید. برای محاسبه مجدد، ابتدا دستور باز را لغو کنید. برای تغییر هدف، گردش پذیرش نسخه تازه را دنبال کنید.</p>
     <p>به جای :resource یکی از مقادیر زیر را بگذارید. نتیجه شامل items و meta است. page از ۱ شروع می‌شود، limit حداکثر ۱۰۰ و sort برابر asc یا desc است. فقط فیلترهایی را بفرستید که ستون متناظر در گزارش دارند.</p>
     <ul><li>products، trips، devices و revisions برای مشخصات و نسخه‌ها</li>
     <li>melts با فیلترهای status، productId، furnaceId، tripId، from و to</li>
     <li>availability برای مانده پس از کسر رزرو، pendingQc برای محموله‌های منتظر تأیید و consumption برای اختلاف مصرف واقعی و برنامه با فیلتر meltId</li>
-    <li>quality برای وضعیت هر ذوب و compliance برای درصد انطباق ذوب‌های تکمیل و آرشیوشده به تفکیک محصول. مخرج درصد فقط موارد قابل ارزیابی است.</li>
+    <li>quality برای وضعیت هر ذوب و compliance برای درصد انطباق ذوب‌های تکمیل و آرشیوشده به تفکیک محصول و کوره. مخرج درصد فقط موارد قابل ارزیابی است.</li>
     <li>alerts و notifications برای رویدادها، users و roles و audit با مجوز اضافی access.manage</li></ul>
     <p><a href="#/alignment">محدودیت‌های شناخته‌شده در مقایسه با سند ذوب‌یار</a></p>
   `,

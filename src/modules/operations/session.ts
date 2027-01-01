@@ -86,14 +86,45 @@ export class Session {
   async user(b: Body<'user'>) {
     const token = randomBytes(32).toString('hex');
     const row = await this.one(
-      'insert into op_users(username,display_name,role,active,digest) values($1,$2,$3,$4,$5) on conflict(username) do update set display_name=$2,role=$3,active=$4,digest=$5 returning id,username,role,active',
+      'insert into op_users(username,display_name,role,active,digest,expires_at) values($1,$2,$3,$4,$5,$6) on conflict(username) do update set display_name=$2,role=$3,active=$4,digest=$5,expires_at=$6 returning id,username,role,active',
       b.username,
       b.displayName,
       b.role,
       b.active,
       digest(token),
+      b.expiresAt,
     );
-    return { ...row, token };
+    await this.query('delete from additional_roles where user_id=$1', row.id);
+    const additionalRoles = [...new Set(b.additionalRoles ?? [])].filter((r) => r !== b.role);
+    for (const role of additionalRoles)
+      await this.query('insert into additional_roles values($1,$2)', row.id, role);
+    return { ...row, token, additionalRoles, expiresAt: b.expiresAt };
+  }
+  async batchSample(b: Body<'batchSample'>) {
+    check(
+      Date.parse(b.sampled) <= Date.parse(b.measured) && Date.parse(b.measured) <= Date.now(),
+      'Invalid measurement time',
+    );
+    await this.one('select id from material_batches where id=$1 for update', b.batchId);
+    await this.symbols(b.values);
+    const row = await this.one(
+      'insert into batch_samples(batch_id,sample,body,actor) values($1,$2,$3,$4) returning *',
+      b.batchId,
+      b.sample,
+      b,
+      this.actor.id,
+    );
+    for (const [symbol, value] of Object.entries(b.values))
+      await this.query(
+        "insert into chemical_analyses(batch_id,element_symbol,percentage,analysis_date,source,validity_status,notes) values($1,$2,$3,$4,'LABORATORY',$5,$6)",
+        b.batchId,
+        symbol,
+        value,
+        new Date(b.measured).toISOString().slice(0, 10),
+        b.definitive ? 'VALID' : 'PENDING',
+        row.id,
+      );
+    return row;
   }
   async openTrip(b: Body<'trip'>) {
     const f = await this.one(
@@ -139,6 +170,8 @@ export class Session {
       new D(b.expected).lte(trip.capacity) && new D(trip.capacity).lte(trip.nominal_capacity_kg),
       'Capacity exceeded',
     );
+    const equipment = await this.latest('equipment', trip.furnace_id);
+    check(!equipment?.body.requireOrder || b.order, 'Production order required');
     const n = trip.sequence + 1;
     await this.query('update trips set sequence=$2 where id=$1', trip.id, n);
     const melt = await this.one(
