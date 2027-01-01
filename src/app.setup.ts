@@ -47,9 +47,10 @@ export function setupSwagger(app: INestApplication, prefix: string): void {
       'GG25 cast iron melting management (MVP). Stage 2 provides raw materials, batches, ' +
         'chemical analyses and the append-only inventory ledger. Stage 3 adds grades, ' +
         'chemical elements with per-grade composition limits, furnaces and calculation ' +
-        'parameters. No metallurgical calculation is performed.',
+        'parameters. Operations require bearer credentials and explicit approved calculation inputs.',
     )
-    .setVersion('0.3.0')
+    .setVersion('0.4.0')
+    .addBearerAuth()
     .addTag('health', 'Application and database health')
     .addTag('material-categories', 'Manageable material categories (no seeded assumptions)')
     .addTag('materials', 'Raw material definitions')
@@ -62,5 +63,31 @@ export function setupSwagger(app: INestApplication, prefix: string): void {
     .addTag('calculation-parameters', 'Configuration values for future calculation services')
     .build();
 
-  SwaggerModule.setup(`${prefix}/docs`, app, SwaggerModule.createDocument(app, swaggerConfig));
+  const document = SwaggerModule.createDocument(app, swaggerConfig);
+  for (const [path, item] of Object.entries(document.paths)) {
+    if (path === '/' + prefix + '/health') continue;
+    for (const method of ['get', 'post', 'put', 'patch', 'delete'] as const) {
+      const operation = item[method];
+      if (!operation) continue;
+      operation.security = [{ bearer: [] }];
+      for (const code of ['401', '403']) {
+        operation.responses[code] ??= {
+          description: code === '401' ? 'Bearer token required' : 'Insufficient permission',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ApiErrorResponseDto' } },
+          },
+        };
+      }
+      if (!path.includes('/operations/')) {
+        const access =
+          method === 'get'
+            ? 'catalog.read'
+            : path.endsWith('/inventory-transactions')
+              ? 'inventory.manage'
+              : 'catalog.manage';
+        operation.description = (operation.description ?? '') + ' Required permission ' + access;
+      }
+    }
+  }
+  SwaggerModule.setup(`${prefix}/docs`, app, document);
 }

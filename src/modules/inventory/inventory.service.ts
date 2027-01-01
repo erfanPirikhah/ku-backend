@@ -132,6 +132,14 @@ export class InventoryService {
         throw error;
       }
 
+      if (isConsumption) {
+        const [held] = await manager.query(
+          'SELECT coalesce(sum(planned),0) > $2::numeric AS conflict FROM reservations WHERE batch_id=$1 AND NOT released',
+          [batchId, nextBalance],
+        );
+        if (held.conflict) throw new ConflictException('Stock reserved for a melt');
+      }
+
       const ledger = manager.getRepository(InventoryTransaction);
       const transaction = ledger.create({
         batchId: batch.id,

@@ -29,6 +29,7 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: development
+      KUREBAN_ADMIN_TOKEN: ${KUREBAN_ADMIN_TOKEN:-}
       PORT: 3000
       API_PREFIX: ${API_PREFIX:-api}
       CORS_ORIGIN: ${CORS_ORIGIN:-*}

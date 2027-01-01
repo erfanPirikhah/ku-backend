@@ -1,3 +1,4 @@
+import { OperationsModule } from './modules/operations/operations.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -37,6 +38,7 @@ import { MaterialsModule } from './modules/materials/materials.module';
         retryDelay: 2000,
       }),
     }),
+    OperationsModule,
     HealthModule,
     MaterialsModule,
     BatchesModule,

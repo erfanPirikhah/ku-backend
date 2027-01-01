@@ -2,7 +2,13 @@ import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
-import request from 'supertest';
+import supertest from 'supertest';
+import { randomBytes } from 'node:crypto';
+
+const apiKey = randomBytes(32).toString('hex');
+process.env.KUREBAN_ADMIN_TOKEN = apiKey;
+const request = (server: Parameters<typeof supertest>[0]) =>
+  supertest.agent(server).set('Authorization', 'Bearer ' + apiKey);
 import { AppModule } from '../src/app.module';
 import { configureApp, setupSwagger } from '../src/app.setup';
 

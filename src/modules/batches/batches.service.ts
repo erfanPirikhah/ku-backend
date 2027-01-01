@@ -175,7 +175,13 @@ export class BatchesService {
     if (dto.status !== undefined) batch.status = dto.status;
 
     try {
-      await this.batches.save(batch);
+      // A metadata edit must never write back a balance read before a concurrent issue.
+      await this.dataSource.transaction(async (manager) => {
+        await manager.update(MaterialBatch, id, {
+          batchNumber: batch.batchNumber, supplierName: batch.supplierName,
+          receivedAt: batch.receivedAt, notes: batch.notes, status: batch.status,
+        });
+      });
     } catch (error) {
       if (isUniqueViolation(error)) {
         throw new ConflictException({

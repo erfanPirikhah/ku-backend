@@ -1184,3 +1184,15 @@ codes, so no API behaviour changed.
   as inactive grades/furnaces can still be referenced. This is recorded by the Stage 3.1 audit
   (I-01) and Stage 3.2 and needs a foundry decision; no validation rule was added.
 - Do reports need approved-only vs total inventory as separate endpoints in later stages?
+
+## Stage 4 — Foundry operations · 2027-01-01
+
+**PARTIALLY_COMPLETED**. Review checkpoint. Prior stage entries above describe their original releases.
+
+- 4.0 Baseline and gap review. Existing 23 unit and 27 HTTP checks passed.
+- 4.1 Added migration 1764550000004-Operations, versioned policy, QC, standards, targets and equipment. Tested up/down/up on disposable PostgreSQL 16 and repeated rollback/reapply after integration.
+- 4.2 Products, devices, single active trips, locked sequences, melt states and ordered history.
+- 4.3 Decimal mass and element balance, approved recipe search, fresh readings, correction, reservation and consumption. Charge and correction share the planner. No production coefficients seeded.
+- 4.4 Device input contracts, XLSX preview/confirm, weight records, approval, override, audit, notifications, archive and reports. Business endpoints now require bearer credentials. See KUREBAN_ADMIN_TOKEN in .env.example.
+- 4.5 Combined verification passed Nest build, 40 unit and 29 HTTP tests. Development and runtime Docker targets built using an offline npm cache with a temporary build input. Six runtime HTTP probes passed. Default online builds failed. Intermediate stages were verified in groups.
+- Physical equipment, plant-approved models, policy and external providers remain blocked. Additional software gaps and acceptance limits are itemized in [the implementation report](KUREBAN_BACKEND_IMPLEMENTATION_REPORT.md). No production migration or frontend changes. Development paused for owner review.
