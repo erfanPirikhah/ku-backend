@@ -192,32 +192,14 @@ window.KD = window.KD || { pages: {}, order: [] };
     );
   };
 
-  KD.fieldsTable = function (fields) {
-    var rows = fields.map(function (field) {
-      return [
-        '<code dir="ltr">' + esc(field.name) + '</code>',
-        esc(field.type || '—'),
-        esc(field.status || '—'),
-        field.notes || '—',
-      ];
-    });
-    return KD.table(
-      ['فیلد', 'نوع داده', 'وضعیت', 'محدودیت‌ها و توضیح'],
-      rows,
-    );
-  };
-
-  KD.paramsTable = function (params) {
-    var rows = params.map(function (param) {
-      return [
-        '<code dir="ltr">' + esc(param.name) + '</code>',
-        esc(param.type || 'string'),
-        esc(param.required ? 'اجباری' : 'اختیاری'),
-        param.notes || '—',
-      ];
-    });
-    return KD.table(['پارامتر', 'نوع', 'وضعیت', 'توضیح'], rows);
-  };
+  function inputRows(fields,query) {
+    return '<dl class="input-list">'+fields.map(function (f){
+      var status=query?(f.required?'اجباری':'اختیاری'):f.status;
+      return '<div><dt><code dir="ltr">'+esc(f.name)+'</code><span>'+esc(f.type||'string')+'</span><strong>'+esc(status||'—')+'</strong></dt><dd>'+(f.notes||'')+'</dd></div>';
+    }).join('')+'</dl>';
+  }
+  KD.fieldsTable = function (fields) { return inputRows(fields,false); };
+  KD.paramsTable = function (fields) { return inputRows(fields,true); };
 
   KD.endpointsTable = function (rows) {
     return KD.table(
@@ -296,17 +278,17 @@ window.KD = window.KD || { pages: {}, order: [] };
     html.push('</dl>');
 
     if (op.pathParams && op.pathParams.length) {
-      html.push('<h4>Path Parameters</h4>');
+      html.push('<h4>شناسه‌های داخل مسیر</h4>');
       html.push(KD.paramsTable(op.pathParams));
     }
 
     if (op.query && op.query.length) {
-      html.push('<h4>Query Parameters</h4>');
+      html.push('<h4>پارامترهای نشانی</h4>');
       html.push(KD.paramsTable(op.query));
     }
 
     if (op.body && op.body.length) {
-      html.push('<h4>Request Body</h4>');
+      html.push('<h4>بدنه درخواست</h4>');
       html.push(KD.fieldsTable(op.body));
     } else if (op.bodyNote) {
       html.push('<h4>Request Body</h4>');

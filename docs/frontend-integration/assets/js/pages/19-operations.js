@@ -1,3 +1,249 @@
+(function () {
+const routes = [
+  [
+    "تعریف یا به‌روزرسانی نقش",
+    "POST roles",
+    "name, permissions",
+    "access.manage"
+  ],
+  [
+    "ثبت کاربر و چرخش توکن",
+    "POST users",
+    "username, displayName, role, active, additionalRoles?, expiresAt?",
+    "access.manage"
+  ],
+  [
+    "تعریف محصول",
+    "POST products",
+    "gradeId, name, code, description?, notes?",
+    "product.manage"
+  ],
+  [
+    "ثبت تجهیز",
+    "POST devices",
+    "furnaceId, kind, name, serial, model, manufacturer, protocol, station?, notes?",
+    "furnace.configure"
+  ],
+  [
+    "استاندارد مرجع",
+    "POST revisions/standard",
+    "source, effective, notes?, gradeId, name, code, edition, active",
+    "grade.configure"
+  ],
+  [
+    "هدف محصول",
+    "POST revisions/target",
+    "source, effective, notes?, productId, limits",
+    "product.approve"
+  ],
+  [
+    "محدودیت ماده",
+    "POST revisions/policy",
+    "source, effective, notes?, materialId, allowed, variable, min?, max?, daily?, perMelt?, furnaces?, products?, warning?, composition?",
+    "material.configure"
+  ],
+  [
+    "تنظیمات کوره",
+    "POST revisions/equipment",
+    "source, effective, notes?, furnaceId, operational, requireOrder?, scale, spectrometer?, manufacturer?, model?, type?, power?, specs?",
+    "furnace.configure"
+  ],
+  [
+    "مدل محاسبه",
+    "POST revisions/model",
+    "source, effective, notes?, productId, furnaceId, status, algorithm, chargePool?, correctionPool?, approvalRoles?, notificationRoles?, charge, correction, rules, deviation",
+    "model.approve"
+  ],
+  [
+    "تعریف قاعده",
+    "POST revisions/rule",
+    "source, effective, notes?, productId, code, name, type, parameters, active",
+    "model.approve"
+  ],
+  [
+    "تصمیم کنترل کیفیت",
+    "POST revisions/qc",
+    "source, effective, notes?, batchId, sample, certificate, approved, conditionalMax?, documents?",
+    "batch.approve"
+  ],
+  [
+    "شروع سفر",
+    "POST trips",
+    "furnaceId, code, capacity, ramming?, state, notes?",
+    "trip.manage"
+  ],
+  [
+    "پایان سفر",
+    "POST trips/close",
+    "tripId",
+    "trip.manage"
+  ],
+  [
+    "ایجاد ذوب",
+    "POST melts",
+    "tripId, productId, expected, shift, order?, notes?",
+    "melt.create"
+  ],
+  [
+    "تغییر وضعیت",
+    "POST melts/:id/transition",
+    "status, reason",
+    "melt.manage"
+  ],
+  [
+    "محاسبه",
+    "POST melts/:id/calculation",
+    "kind, analysisId?",
+    "melt.calculate"
+  ],
+  [
+    "دستور جایگزین",
+    "POST melts/:id/override",
+    "instructionId, reason, document, alternative",
+    "production.override"
+  ],
+  [
+    "تصمیم درباره دستور",
+    "POST melts/:id/decision",
+    "instructionId, action, reason",
+    "instruction.manage"
+  ],
+  [
+    "ثبت مصرف واقعی",
+    "POST melts/:id/execute",
+    "instructionId, actual, reason",
+    "inventory.consume"
+  ],
+  [
+    "ثبت وزن",
+    "POST melts/:id/weight",
+    "reading, kg, measured, deviceId?, kind",
+    "weight.record"
+  ],
+  [
+    "دریافت آنالیز دستگاه",
+    "POST melts/:id/analysis",
+    "sample, stage, sampled, measured, definitive, notes?, values, deviceId",
+    "device.ingest"
+  ],
+  [
+    "تأیید Excel",
+    "POST melts/:id/confirm",
+    "sample, stage, sampled, measured, definitive, notes?, previewId",
+    "analysis.import"
+  ],
+  [
+    "پیش‌نمایش Excel",
+    "POST melts/:id/preview",
+    "file, sheet?, symbolHeader?, valueHeader?",
+    "analysis.import"
+  ],
+  [
+    "پرونده ذوب",
+    "GET melts/:id",
+    "UUID",
+    "report.read"
+  ],
+  [
+    "فهرست و گزارش",
+    "GET :resource",
+    "page?, limit?, sort?",
+    "report.read"
+  ],
+  [
+    "نمونه آزمایشگاه بچ",
+    "POST batches/sample",
+    "sample, stage, sampled, measured, definitive, notes?, batchId, certificate, values",
+    "batch.approve"
+  ],
+  [
+    "ویرایش محصول",
+    "POST products/amend",
+    "productId, name, active, notes?",
+    "product.manage"
+  ],
+  [
+    "بازرسی سفر",
+    "POST trips/inspection",
+    "tripId, capacity, wear, reason",
+    "furnace.configure"
+  ],
+  [
+    "ثبت رسیدگی به هشدار",
+    "POST melts/:id/resolve",
+    "alertId, reason",
+    "production.approve"
+  ],
+  [
+    "تأیید دریافت اعلان",
+    "POST melts/:id/acknowledge",
+    "notificationId",
+    "report.read"
+  ],
+  [
+    "پذیرش هدف جدید",
+    "POST melts/:id/rebase",
+    "reason",
+    "product.approve"
+  ]
+];
+const glossary={
+ gradeId:'شناسه گرید پایه از فهرست گریدها', productId:'شناسه محصول از فهرست محصولات',tripId:'شناسه سفر باز کوره از پاسخ شروع سفر',furnaceId:'شناسه کوره فعال از فهرست کوره‌ها',materialId:'شناسه ماده اولیه از فهرست مواد',batchId:'شناسه محموله از پاسخ ثبت بچ',instructionId:'شناسه رویداد INSTRUCTION در پرونده ذوب',analysisId:'برای اصلاح، شناسه آخرین آنالیز قطعی پس از اجرا را بفرستید',previewId:'شناسه رویداد PREVIEW از پاسخ بارگذاری فایل',deviceId:'شناسه تجهیز مرتبط با کوره. برای وزن دستی حذف کنید و برای وزن دستگاه حتماً بفرستید',alertId:'شناسه هشدار باز همین ذوب',notificationId:'شناسه اعلان دریافتی این نقش',
+ name:'نامی که برای این مورد نمایش داده می‌شود',permissions:'مجوزهای این نقش را در یک آرایه بفرستید',username:'نام کاربری یکتا. ارسال دوباره آن توکن قبلی را باطل می‌کند',displayName:'نام نمایشی کاربر',role:'نام دقیق نقش اصلی ثبت‌شده',active:'برای فعال کردن مقدار true و برای غیرفعال کردن false بفرستید',additionalRoles:'نام نقش‌های دیگر کاربر',expiresAt:'زمان پایان اعتبار توکن با منطقه زمانی',code:'کد شناسایی این رکورد',description:'شرح محصول',notes:'یادداشت تکمیلی',serial:'شماره سریال یکتای تجهیز',model:'مدل دستگاه یا کوره',manufacturer:'نام سازنده',protocol:'نام پروتکل ارتباطی تجهیز',station:'نام ایستگاه دستگاه',
+ source:'نام یا شماره مرجع تأیید اطلاعات',effective:'زمان آغاز اعتبار این نسخه',edition:'ویرایش استاندارد مرجع',limits:'به ازای هر نماد حداقل یکی از min، max یا target را به درصد بنویسید',allowed:'آیا استفاده از این ماده مجاز است؟',variable:'آیا ترکیب ماده بین محموله‌ها تغییر می‌کند؟',min:'کمترین مقدار مجاز ماده در هر ردیف، به کیلوگرم',max:'بیشترین مقدار مجاز ماده در هر ردیف، به کیلوگرم',daily:'سقف روزانه مصرف ماده، به کیلوگرم',perMelt:'سقف مصرف ماده در یک ذوب، به کیلوگرم',furnaces:'شناسه کوره‌های مجاز برای این ماده',products:'شناسه محصولات مجاز برای این ماده',warning:'هشداری که کنار ماده نمایش داده می‌شود',composition:'حدود مجاز ترکیب ماده به تفکیک نماد عنصر',operational:'آیا کوره آماده بهره‌برداری است؟',requireOrder:'آیا شماره سفارش تولید هنگام ساخت ذوب اجباری است؟',scale:'شناسه دستگاه توزین را بفرستید. برای کوره بدون لودسل مقدار null الزامی است',spectrometer:'شناسه کوانتومتر ثبت‌شده برای همین کوره',power:'توان کوره همراه با واحد',specs:'مشخصات فنی با کلید و مقدار متنی',type:'نوع کوره',
+ status:'وضعیت بعدی ذوب. برای هر مرحله فقط انتقال مجاز را بفرستید',algorithm:'نام ثابت روش محاسبه را دقیقاً مثل نمونه وارد کنید',chargePool:'مواد مجاز برای ساخت ترکیب شارژ. هر عضو یک ردیف ماده است',correctionPool:'مواد مجاز برای ساخت ترکیب اصلاح',approvalRoles:'نام نقش‌های تأییدکننده به ترتیب مراحل',notificationRoles:'حداقل دو نقش برای دریافت اعلان تغییر دستور',charge:'فهرست ترکیب‌های شارژ. هر ترکیب آرایه‌ای از ردیف‌های ماده است',correction:'فهرست ترکیب‌های اصلاح با همان ساختار شارژ',rules:'کد قواعد فعال محصول. اگر قاعده‌ای ندارید آرایه خالی بفرستید',deviation:'برای توقف از BLOCKING و برای اطلاع از INFORMATIONAL استفاده کنید',parameters:'کلید هر ضریب نماد عنصر است. حد پایین یا بالا را مشخص کنید. برای نسبت، denominator نیز لازم است',
+ sample:'کد نمونه آزمایشگاه. در همان ذوب یا محموله تکراری نباشد',certificate:'شماره گواهی آزمایشگاه',approved:'نتیجه تأیید کنترل کیفیت',conditionalMax:'برای بچ مشروط، سقف مجاز مصرف به کیلوگرم',documents:'شماره یا مرجع مدارک پشتیبان',capacity:'ظرفیت مؤثر به کیلوگرم، حداکثر برابر ظرفیت اسمی کوره',ramming:'زمان خاک‌کوبی کوره',state:'وضعیت فنی در ابتدای سفر',expected:'وزن مورد انتظار مذاب به کیلوگرم',shift:'نام یا کد شیفت کاری',order:'شماره سفارش تولید. اگر کوره آن را الزامی کرده باشد باید ارسال شود',reason:'علت اقدام برای ثبت در پرونده',document:'مرجع دستور مقام مجاز',alternative:'شماره گزینه جایگزین از صفر تا ۹۹۹',action:'یکی از APPROVE، REJECT، ISSUE یا CANCEL',actual:'کلید هر ردیف شناسه بچ و مقدار آن وزن واقعی مصرف‌شده به کیلوگرم است',reading:'کد یکتای قرائت وزن در این ذوب',kg:'وزن به کیلوگرم به شکل رشته مثبت با حداکثر سه رقم اعشار',measured:'زمان اندازه‌گیری با منطقه زمانی',stage:'نام مرحله نمونه‌برداری',sampled:'زمان برداشت نمونه، حداکثر برابر زمان اندازه‌گیری',definitive:'برای نتیجه قطعی true و برای نتیجه تقریبی false بفرستید',values:'درصد اندازه‌گیری‌شده برای هر نماد فعال. مجموع نباید از ۱۰۰ بیشتر شود',file:'فایل واقعی XLSX تا یک مگابایت',sheet:'نام کاربرگ. اگر حذف شود کاربرگ اول خوانده می‌شود',symbolHeader:'نام ستون نماد عنصر',valueHeader:'نام ستون درصد عنصر',wear:'شرح وضعیت فرسایش جداره',page:'شماره صفحه از یک',limit:'تعداد ردیف در صفحه، حداکثر ۱۰۰',sort:'ترتیب صعودی asc یا نزولی desc',
+ productFilter:'شناسه محصول',from:'ابتدای بازه زمانی',to:'انتهای بازه زمانی',targetId:'شناسه نسخه هدف',meltId:'شناسه ذوب برای فیلتر رویدادها'
+};
+const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const time='2026-01-01T08:00:00Z';
+const line={materialId:uuid(4),kg:'1',loss:'0',recovery:{X:'1'}};
+const examples={
+ name:'نمونه آزمایشی',permissions:['report.read'],username:'reader01',displayName:'کاربر گزارش',role:'reader',active:true,additionalRoles:['reviewer'],expiresAt:'2030-01-01T00:00:00Z',code:'TEST-01',description:'محصول آزمایشی',notes:'آزمون ثبت',serial:'DEV-01',manufacturer:'سازنده',model:'TEST',protocol:'HTTP',station:'A',source:'QC-01',effective:time,edition:'A',limits:{X:{min:'1',max:'2'}},allowed:true,variable:false,min:'1',max:'2',daily:'5',perMelt:'2',furnaces:[uuid(2)],products:[uuid(3)],warning:'مجوز را بررسی کنید',composition:{X:{max:'2'}},operational:true,requireOrder:false,scale:null,spectrometer:uuid(5),power:'مقدار و واحد',specs:{station:'A'},type:'القایی',
+ status:'READY',algorithm:'NET_MASS_AND_ABSOLUTE_ELEMENT_RECOVERY',chargePool:[line],correctionPool:[line],approvalRoles:['reviewer'],notificationRoles:['manager','qc'],charge:[[line]],correction:[],rules:[],deviation:'BLOCKING',parameters:{X:'1',max:'2'},sample:'S-01',certificate:'QC-01',approved:true,conditionalMax:'1',documents:['QC-01'],capacity:'10',ramming:time,state:'آماده',expected:'1',shift:'صبح',order:'PO-01',reason:'بررسی انجام شد',document:'REF-01',alternative:1,action:'APPROVE',actual:{[uuid(6)]:'1'},reading:'W-01',kg:'1',measured:time,stage:'پس از شارژ',sampled:time,definitive:true,values:{X:'1'},file:'sample.xlsx',sheet:'Sheet1',symbolHeader:'symbol',valueHeader:'value',wear:'بازرسی انجام شد',page:1,limit:20,sort:'desc',from:time,to:time};
+const special={
+ 'devices':{kind:['SPECTROMETER','برای کوانتومتر SPECTROMETER و برای ترازو SCALE']},
+ 'revisions/model':{status:['INITIAL_DATA','وضعیت اعتبار مدل. فقط APPROVED برای محاسبه فعال است']},
+ 'revisions/rule':{type:['LINEAR','برای جمع وزنی LINEAR و برای نسبت RATIO']},
+ 'melts/:id/calculation':{kind:['CHARGE','برای شارژ CHARGE و برای اصلاح CORRECTION همراه analysisId']},
+ 'melts/:id/weight':{kind:['ACTUAL','وزن واقعی ACTUAL، تخمینی ESTIMATED یا نهایی FINAL']},
+ ':resource':{kind:['ALERT','نوع رویداد یا نسخه'],status:['DRAFT','وضعیت مورد جست‌وجو']}
+};
+const code=v=>'<code dir="ltr">'+KD.esc(v)+'</code>';
+const ids=['gradeId','furnaceId','productId','materialId','deviceId','batchId','tripId','instructionId','analysisId','previewId','alertId','notificationId','targetId','meltId'];
+function render(index){
+ const [title,route,keys,permission]=routes[index];
+ const [method,path]=route.split(' ');
+ const get=method==='GET',upload=path.endsWith('/preview');
+ const fields=keys==='UUID'?[]:keys.split(', ');
+ if(path===':resource')fields.push('status?','productId?','furnaceId?','tripId?','gradeId?','targetId?','meltId?','kind?','from?','to?');
+ const payload={};
+ const rows=fields.map(raw=>{
+ const optional=raw.endsWith('?'),key=raw.replace('?','');
+ const override=special[path]?.[key];
+ const value=override?override[0]:ids.includes(key)?uuid(ids.indexOf(key)+1):examples[key];
+ if(value===undefined||!(override||glossary[key]))throw Error(route+' '+key);
+ if(!optional)payload[key]=value;
+ const type=key==='file'?'فایل':ids.includes(key)?'UUID':value===null?'UUID یا null':Array.isArray(value)?'آرایه':({object:'شیء',string:'رشته',boolean:'منطقی',number:'عدد'})[typeof value];
+ return {name:key,type,status:optional?'اختیاری':'اجباری',notes:(override?override[1]:glossary[key])+'<div class="value-line">مثال '+code(JSON.stringify(value))+'</div>'}
+ });
+ const full='/api/operations/'+path;
+ let hint=path.includes(':id')?'<p>در مسیر، '+code(':id')+' را با شناسه ذوب جایگزین کنید. این شناسه از '+code('data.id')+' در پاسخ ایجاد ذوب می‌آید.</p>':'';
+ if(get)hint+='<p>این درخواست بدنه ندارد. '+(path===':resource'?'نام گزارش را به جای '+code(':resource')+' بگذارید. فقط فیلترهای مرتبط با همان گزارش را در نشانی بفرستید.':'پاسخ شامل مشخصات ذوب و رویدادهای مرتب آن است.')+'</p>';
+ if(upload)hint+='<p>فایل را در فرم '+code('multipart/form-data')+' ارسال کنید. پس از بازبینی نتیجه، شناسه پاسخ را در مرحله تأیید به عنوان '+code('previewId')+' بفرستید.</p>';
+ if(path==='revisions/model')hint+='<p>هر ردیف ماده شامل شناسه ماده، وزن به کیلوگرم، کسر افت و کسر بازیابی هر عنصر است. در صورت تعریف گام وزنی، '+code('increments.step')+' اندازه گام و '+code('increments.ceiling')+' سقف جست‌وجوست.</p>';
+ const sample=get?KD.codeBlock({lang:'http',code:'GET '+(path===':resource'?'/api/operations/melts?page=1&limit=20':full.replace(':id',uuid(14)))}):upload?KD.codeBlock({lang:'text',label:'فیلدهای فرم',code:'file = sample.xlsx\nsymbolHeader = symbol\nvalueHeader = value'}):KD.codeBlock({label:'نمونه بدنه با فیلدهای اجباری',code:payload});
+ const correction=path==='melts/:id/calculation'?KD.codeBlock({label:'نمونه درخواست اصلاح',code:{kind:'CORRECTION',analysisId:uuid(9)}}):'';
+ return '<details class="request-guide" '+(path==='melts'?'open':'')+'><summary>'+title+'<span dir="ltr">'+method+' '+full+'</span></summary><div class="request-content"><p>مجوز پایه '+code(permission)+'</p>'+hint+(rows.length?KD.fieldsTable(rows):'')+sample+correction+'</div></details>'
+}
+const groups=[
+ ['شروع و اجرای ذوب',[13,14,15,17,18,16,19,20,21,22,23,30]],
+ ['مواد، محصول و کوره',[2,26,25,3,11,27,12]],
+ ['تنظیمات و کنترل کیفیت',[4,5,6,7,8,9,10]],
+ ['کاربران، گزارش‌ها و پیگیری',[0,1,24,28,29]]
+];
+const reference=groups.map(([title,items])=>'<h3>'+title+'</h3>'+items.map(render).join('')).join('');
+
 KD.page({
   id: 'operations',
   title: 'عملیات ذوب و دسترسی',
@@ -9,6 +255,10 @@ KD.page({
     <p>پیشوند پیش‌فرض <code dir="ltr">/api/operations/</code> است. در همه درخواست‌های کسب‌وکار، حتی نمونه‌های قدیمی، هدر <code dir="ltr">Authorization: Bearer &lt;token&gt;</code> بفرستید. کلید اولیه مدیر در محیط سرور می‌ماند. ثبت دوباره نام کاربری توکن قبلی را باطل می‌کند. توکن تازه فقط در پاسخ همان درخواست برمی‌گردد.</p>
     <p>خواندن داده‌های پایه به <code>catalog.read</code>، تغییر آن‌ها به <code>catalog.manage</code>، ثبت گردش انبار به <code>inventory.manage</code> و تعیین وضعیت بچ علاوه بر مجوز تغییر به <code>batch.approve</code> نیاز دارد.</p>
     <p>در مسیرهای جدید وزن کیلوگرم را به شکل رشته اعشاری با حداکثر سه رقم اعشار بفرستید. درصدها رشته بین صفر و صد، افت و بازیابی کسر بین صفر و یک، نمادها حروف بزرگ انگلیسی و زمان‌ها ISO 8601 با منطقه زمانی هستند. کلیدهای پاسخ دیتابیس مانند <code>trip_id</code> را با ورودی <code>tripId</code> اشتباه نگیرید.</p>
+    <h2 id="routes">راهنمای ورودی هر درخواست</h2>
+    <p>روی نام عملیات بزنید تا فیلدها و نمونه درخواست را ببینید. برای ساخت ذوب، ابتدا شناسه سفر باز و محصول را از فهرست‌های مربوط بگیرید. وزن مورد انتظار را به کیلوگرم و داخل گیومه بنویسید.</p>
+    <p><strong>نمونه‌ها فقط برای شناخت قالب داده‌اند.</strong> شناسه‌ها، زمان‌ها و مقادیر آزمایشی عنصر X را با داده‌های معتبر خودتان عوض کنید. اعداد نمونه برای استفاده در تولید نیستند.</p>
+    ${reference}
     <h2 id="sequence">از آماده‌سازی تا آرشیو</h2>
     <ol>
       <li>محصول را به گرید وصل کنید و نسخه هدف، تنظیمات کوره، سیاست ماده، تأیید QC و مدل تأییدشده را ثبت کنید. مبنا آخرین نسخه مؤثر است. محموله مشروط به تأیید QC و سقف مصرف مشروط نیاز دارد.</li>
@@ -32,196 +282,6 @@ KD.page({
     <p>برای کاربران، additionalRoles آرایه نقش‌های تکمیلی و expiresAt زمان اختیاری انقضاست. در ثبت مجدد، نقش‌ها و انقضا را دوباره ارسال کنید. دسترسی report.technical علاوه بر report.read برای جزئیات فنی پرونده و فهرست‌های quality، revisions، predictions، samples و calibration لازم است.</p>
     <p>در revisions/equipment با requireOrder می‌توان ثبت شناسه سفارش را الزامی کرد. در batches/sample مقادیر آزمایشگاه تا چهار رقم اعشار پذیرفته می‌شود. نمونه قطعی جای تأیید QC را نمی‌گیرد. برای بچ دارای سیاست ماده یا سابقه QC مؤثر، OUT دستی مجاز نیست. ADJUSTMENT برای اصلاح دفتر انبار باقی مانده است.</p>
     <p>گزارش inspections تاریخچه ظرفیت و فرسایش سفر است. predictions اختلاف آنالیز با پیش‌بینی مصرف واقعی را نشان می‌دهد. calibration تعداد نمونه‌های قطعی، میانگین اختلاف و میانگین قدر مطلق خطا را به تفکیک عنصر، محصول، کوره و نسخه مدل می‌دهد. برای melts و compliance فیلترهای gradeId، targetId، furnaceId، productId، tripId، from و to در دسترس‌اند. در compliance تاریخ، زمان ایجاد ذوب است.</p>
-    <h2 id="routes">مسیرها و فیلدهای درخواست</h2>
-    <p>علامت سؤال کنار نام فیلد یعنی اختیاری. برای ساختار تو در تو و مقادیر مجاز، بخش operations در Swagger را ببینید. درخواست‌های POST موفق ۲۰۱ و GET موفق ۲۰۰ برمی‌گردانند.</p>
-    ${KD.table(['کاربرد','مسیر نسبی','فیلدها','مجوز پایه'],[
-  [
-    "تعریف یا به‌روزرسانی نقش",
-    "<code dir=\"ltr\">POST roles</code>",
-    "<code dir=\"ltr\">name, permissions</code>",
-    "<code dir=\"ltr\">access.manage</code>"
-  ],
-  [
-    "ثبت کاربر و چرخش توکن",
-    "<code dir=\"ltr\">POST users</code>",
-    "<code dir=\"ltr\">username, displayName, role, active, additionalRoles?, expiresAt?</code>",
-    "<code dir=\"ltr\">access.manage</code>"
-  ],
-  [
-    "تعریف محصول",
-    "<code dir=\"ltr\">POST products</code>",
-    "<code dir=\"ltr\">gradeId, name, code, description?, notes?</code>",
-    "<code dir=\"ltr\">product.manage</code>"
-  ],
-  [
-    "ثبت تجهیز",
-    "<code dir=\"ltr\">POST devices</code>",
-    "<code dir=\"ltr\">furnaceId, kind, name, serial, model, manufacturer, protocol, station?, notes?</code>",
-    "<code dir=\"ltr\">furnace.configure</code>"
-  ],
-  [
-    "استاندارد مرجع",
-    "<code dir=\"ltr\">POST revisions/standard</code>",
-    "<code dir=\"ltr\">source, effective, notes?, gradeId, name, code, edition, active</code>",
-    "<code dir=\"ltr\">grade.configure</code>"
-  ],
-  [
-    "هدف محصول",
-    "<code dir=\"ltr\">POST revisions/target</code>",
-    "<code dir=\"ltr\">source, effective, notes?, productId, limits</code>",
-    "<code dir=\"ltr\">product.approve</code>"
-  ],
-  [
-    "محدودیت ماده",
-    "<code dir=\"ltr\">POST revisions/policy</code>",
-    "<code dir=\"ltr\">source, effective, notes?, materialId, allowed, variable, min?, max?, daily?, perMelt?, furnaces?, products?, warning?, composition?</code>",
-    "<code dir=\"ltr\">material.configure</code>"
-  ],
-  [
-    "تنظیمات کوره",
-    "<code dir=\"ltr\">POST revisions/equipment</code>",
-    "<code dir=\"ltr\">source, effective, notes?, furnaceId, operational, requireOrder?, scale, spectrometer?, manufacturer?, model?, type?, power?, specs?</code>",
-    "<code dir=\"ltr\">furnace.configure</code>"
-  ],
-  [
-    "مدل محاسبه",
-    "<code dir=\"ltr\">POST revisions/model</code>",
-    "<code dir=\"ltr\">source, effective, notes?, productId, furnaceId, status, algorithm, chargePool?, correctionPool?, approvalRoles?, notificationRoles?, charge, correction, rules, deviation</code>",
-    "<code dir=\"ltr\">model.approve</code>"
-  ],
-  [
-    "تعریف قاعده",
-    "<code dir=\"ltr\">POST revisions/rule</code>",
-    "<code dir=\"ltr\">source, effective, notes?, productId, code, name, type, parameters, active</code>",
-    "<code dir=\"ltr\">model.approve</code>"
-  ],
-  [
-    "تصمیم کنترل کیفیت",
-    "<code dir=\"ltr\">POST revisions/qc</code>",
-    "<code dir=\"ltr\">source, effective, notes?, batchId, sample, certificate, approved, conditionalMax?, documents?</code>",
-    "<code dir=\"ltr\">batch.approve</code>"
-  ],
-  [
-    "شروع سفر",
-    "<code dir=\"ltr\">POST trips</code>",
-    "<code dir=\"ltr\">furnaceId, code, capacity, ramming?, state, notes?</code>",
-    "<code dir=\"ltr\">trip.manage</code>"
-  ],
-  [
-    "پایان سفر",
-    "<code dir=\"ltr\">POST trips/close</code>",
-    "<code dir=\"ltr\">tripId</code>",
-    "<code dir=\"ltr\">trip.manage</code>"
-  ],
-  [
-    "ایجاد ذوب",
-    "<code dir=\"ltr\">POST melts</code>",
-    "<code dir=\"ltr\">tripId, productId, expected, shift, order?, notes?</code>",
-    "<code dir=\"ltr\">melt.create</code>"
-  ],
-  [
-    "تغییر وضعیت",
-    "<code dir=\"ltr\">POST melts/:id/transition</code>",
-    "<code dir=\"ltr\">status, reason</code>",
-    "<code dir=\"ltr\">melt.manage</code>"
-  ],
-  [
-    "محاسبه",
-    "<code dir=\"ltr\">POST melts/:id/calculation</code>",
-    "<code dir=\"ltr\">kind, analysisId?</code>",
-    "<code dir=\"ltr\">melt.calculate</code>"
-  ],
-  [
-    "دستور جایگزین",
-    "<code dir=\"ltr\">POST melts/:id/override</code>",
-    "<code dir=\"ltr\">instructionId, reason, document, alternative</code>",
-    "<code dir=\"ltr\">production.override</code>"
-  ],
-  [
-    "تصمیم درباره دستور",
-    "<code dir=\"ltr\">POST melts/:id/decision</code>",
-    "<code dir=\"ltr\">instructionId, action, reason</code>",
-    "<code dir=\"ltr\">instruction.manage</code>"
-  ],
-  [
-    "ثبت مصرف واقعی",
-    "<code dir=\"ltr\">POST melts/:id/execute</code>",
-    "<code dir=\"ltr\">instructionId, actual, reason</code>",
-    "<code dir=\"ltr\">inventory.consume</code>"
-  ],
-  [
-    "ثبت وزن",
-    "<code dir=\"ltr\">POST melts/:id/weight</code>",
-    "<code dir=\"ltr\">reading, kg, measured, deviceId?, kind</code>",
-    "<code dir=\"ltr\">weight.record</code>"
-  ],
-  [
-    "دریافت آنالیز دستگاه",
-    "<code dir=\"ltr\">POST melts/:id/analysis</code>",
-    "<code dir=\"ltr\">sample, stage, sampled, measured, definitive, notes?, values, deviceId</code>",
-    "<code dir=\"ltr\">device.ingest</code>"
-  ],
-  [
-    "تأیید Excel",
-    "<code dir=\"ltr\">POST melts/:id/confirm</code>",
-    "<code dir=\"ltr\">sample, stage, sampled, measured, definitive, notes?, previewId</code>",
-    "<code dir=\"ltr\">analysis.import</code>"
-  ],
-  [
-    "پیش‌نمایش Excel",
-    "<code dir=\"ltr\">POST melts/:id/preview</code>",
-    "<code dir=\"ltr\">file, sheet?, symbolHeader?, valueHeader?</code>",
-    "<code dir=\"ltr\">analysis.import</code>"
-  ],
-  [
-    "پرونده ذوب",
-    "<code dir=\"ltr\">GET melts/:id</code>",
-    "<code dir=\"ltr\">UUID</code>",
-    "<code dir=\"ltr\">report.read</code>"
-  ],
-  [
-    "فهرست و گزارش",
-    "<code dir=\"ltr\">GET :resource</code>",
-    "<code dir=\"ltr\">page?, limit?, sort?</code>",
-    "<code dir=\"ltr\">report.read</code>"
-  ],
-  [
-    "نمونه آزمایشگاه بچ",
-    "<code dir=\"ltr\">POST batches/sample</code>",
-    "<code dir=\"ltr\">sample, stage, sampled, measured, definitive, notes?, batchId, certificate, values</code>",
-    "<code dir=\"ltr\">batch.approve</code>"
-  ],
-  [
-    "ویرایش محصول",
-    "<code dir=\"ltr\">POST products/amend</code>",
-    "<code dir=\"ltr\">productId, name, active, notes?</code>",
-    "<code dir=\"ltr\">product.manage</code>"
-  ],
-  [
-    "بازرسی سفر",
-    "<code dir=\"ltr\">POST trips/inspection</code>",
-    "<code dir=\"ltr\">tripId, capacity, wear, reason</code>",
-    "<code dir=\"ltr\">furnace.configure</code>"
-  ],
-  [
-    "ثبت رسیدگی به هشدار",
-    "<code dir=\"ltr\">POST melts/:id/resolve</code>",
-    "<code dir=\"ltr\">alertId, reason</code>",
-    "<code dir=\"ltr\">production.approve</code>"
-  ],
-  [
-    "تأیید دریافت اعلان",
-    "<code dir=\"ltr\">POST melts/:id/acknowledge</code>",
-    "<code dir=\"ltr\">notificationId</code>",
-    "<code dir=\"ltr\">report.read</code>"
-  ],
-  [
-    "پذیرش هدف جدید",
-    "<code dir=\"ltr\">POST melts/:id/rebase</code>",
-    "<code dir=\"ltr\">reason</code>",
-    "<code dir=\"ltr\">product.approve</code>"
-  ]
-])}
     <h2 id="reports">گزارش و پیگیری</h2>
     <p>پرونده شامل melt و timeline به ترتیب seq است. پس از خطای ۴۰۹، وضعیت فعلی را بخوانید. برای محاسبه مجدد، ابتدا دستور باز را لغو کنید. برای تغییر هدف، گردش پذیرش نسخه تازه را دنبال کنید.</p>
     <p>به جای :resource یکی از مقادیر زیر را بگذارید. نتیجه شامل items و meta است. page از ۱ شروع می‌شود، limit حداکثر ۱۰۰ و sort برابر asc یا desc است. فقط فیلترهایی را بفرستید که ستون متناظر در گزارش دارند.</p>
@@ -233,3 +293,5 @@ KD.page({
     <p><a href="#/alignment">محدودیت‌های شناخته‌شده در مقایسه با سند ذوب‌یار</a></p>
   `,
 });
+
+})();
