@@ -6,6 +6,7 @@ KD.page({
   summary:
     'جزئیات واقعی فایل‌های Docker و Docker Compose پروژه: سرویس‌ها، Volumeها، Healthcheck، دستورهای چرخه عمر، اجرای Migration داخل Container و ساخت Image تولیدی.',
   html: `
+    <p>Compose مقدار <code>KUREBAN_ADMIN_TOKEN</code> را از محیط می‌خواند. در اجرای مستقل نیز آن را از محیط امن سرور منتقل کنید. در بررسی اخیر، ساخت آنلاین با مشکل شبکه مواجه شد و ایمیج‌ها با کش آفلاین ساخته شدند.</p>
     <h2 id="compose-services">سرویس‌های Docker Compose</h2>
     <p>
       فایل <code dir="ltr">docker-compose.yml</code> دو سرویس دارد. سرویس API فقط پس از Healthy شدن دیتابیس
@@ -133,6 +134,7 @@ docker images kureban-api`,
       lang: 'bash',
       label: 'اجرای Container تولیدی (مقادیر نمونه)',
       code: `docker run -d --name kureban-api \\
+  -e KUREBAN_ADMIN_TOKEN \\
   -p 3000:3000 \\
   -e NODE_ENV=production \\
   -e PORT=3000 \\

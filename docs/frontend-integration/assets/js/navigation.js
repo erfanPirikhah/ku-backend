@@ -35,6 +35,8 @@
       id: 'guides',
       title: 'راهنمای پیاده‌سازی',
       items: [
+        { id: 'operations', label: 'عملیات ذوب و دسترسی' },
+        { id: 'alignment', label: 'تطبیق با سند ذوب‌یار' },
         { id: 'roadmap', label: 'نقشه راه Frontend' },
         { id: 'errors', label: 'مدیریت خطا' },
       ],

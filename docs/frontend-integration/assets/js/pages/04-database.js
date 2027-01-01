@@ -6,6 +6,7 @@ KD.page({
   summary:
     'ساختار Schema با Migration مدیریت می‌شود و synchronize همیشه خاموش است. این صفحه Migrationهای واقعی، دستورهای اجرا و بررسی وضعیت، Rollback، تفاوت Docker و Production و وضعیت Seed را توضیح می‌دهد.',
   html: `
+    <p>Migration پنجم جداول <code>products, devices, revisions, trips, melts, melt_events, measurements, reservations, op_roles, op_users, op_audit</code> را می‌سازد. در هر کوره فقط یک سفر باز مجاز است.</p>
     <h2 id="why-migrations">Migration چیست و چرا لازم است؟</h2>
     <p>
       Migration یک فایل کد است که تغییرات Schema دیتابیس (ساخت جدول، Index، Constraint و تغییر ستون) را به
@@ -21,7 +22,7 @@ KD.page({
     </ul>
 
     <h2 id="existing-migrations">Migrationهای موجود</h2>
-    <p>در نسخه فعلی چهار Migration وجود دارد و ترتیب اجرای آن‌ها توسط Timestamp نام فایل تعیین می‌شود:</p>
+    <p>پنج Migration به ترتیب زمان نام فایل اجرا می‌شوند. برگشت Migration پنجم تاریخچه عملیاتی را حذف می‌کند. فقط روی دیتابیس آزمایشی جداگانه امتحان کنید.</p>
     ${KD.table(
       ['#', 'نام Migration', 'تغییرات'],
       [
@@ -45,6 +46,7 @@ KD.page({
           '<code dir="ltr">AddCalculationParameterCodeConstraint1764550000003</code>',
           'افزودن Check Constraint برای uppercase بودن <code dir="ltr">calculation_parameters.code</code>',
         ],
+        ['۵', 'Operations1764550000004', 'نقش‌ها، کاربران، محصولات، تجهیزات، نسخه‌ها، سفرها، ذوب‌ها، رویدادها، اندازه‌گیری، رزرو و ممیزی'],
       ],
     )}
 

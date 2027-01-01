@@ -6,6 +6,7 @@ KD.page({
   summary:
     'قبل از ساخت لایه ارتباطی، این قراردادها را ثابت در نظر بگیرید: پیشوند مسیر، ساختار پاسخ موفق و خطا، صفحه‌بندی، فرمت UUID و تاریخ، اعداد اعشاری، تفاوت null و حذف‌نشده، و رفتار واقعی PATCH.',
   html: `
+    <p>در مثال‌های کوتاه، توکن را از لایه مشترک درخواست‌ها اضافه کنید. قواعد اعداد و مرتب‌سازی صفحات قدیمی را به <a href="#/operations">مسیرهای عملیات</a> تعمیم ندهید.</p>
     <h2 id="base-url">Base URL و API Prefix</h2>
     <p>
       همه مسیرها یک پیشوند سراسری دارند که از متغیر <code dir="ltr">API_PREFIX</code> می‌آید. مقدار پیش‌فرض
@@ -22,7 +23,7 @@ Accept: application/json`,
       <li>Base URL توسعه: <code dir="ltr">http://localhost:3000/api</code></li>
       <li>Swagger UI: <code dir="ltr">http://localhost:3000/api/docs</code></li>
       <li>OpenAPI JSON: <code dir="ltr">http://localhost:3000/api/docs-json</code></li>
-      <li>هیچ نسخه‌بندی مسیر مانند <code dir="ltr">/v1</code> وجود ندارد؛ نسخه API فقط در <code dir="ltr">info.version</code> سند OpenAPI و <code dir="ltr">package.json</code> آمده است.</li>
+      <li>مسیرها پیشوند نسخه ندارند. نسخه قرارداد OpenAPI برابر 0.4.0 است.</li>
     </ul>
 
     <h2 id="methods">HTTP Methodها</h2>
@@ -48,7 +49,7 @@ Accept: application/json`,
     <ul>
       <li>Body درخواست‌های <code dir="ltr">POST</code> و <code dir="ltr">PATCH</code> باید JSON باشد و Header <code dir="ltr">Content-Type: application/json</code> داشته باشد.</li>
       <li>Body باید یک شیء JSON باشد؛ آرایه، رشته یا مقدار خالی به‌عنوان Body معتبر نیست.</li>
-      <li>هیچ Header احراز هویت، API Key یا Cookie لازم نیست؛ در نسخه فعلی احراز هویت پیاده‌سازی نشده است.</li>
+      <li>در مسیرهای کسب‌وکار هدر <code dir="ltr">Authorization: Bearer &lt;token&gt;</code> لازم است. Health و Swagger عمومی‌اند.</li>
       <li>ارسال فیلد ناشناخته در Body با خطای ۴۰۰ رد می‌شود (نه اینکه نادیده گرفته شود).</li>
       <li>نام فیلدها حساس به حروف است و باید دقیقاً مطابق مستند باشد (camelCase).</li>
     </ul>
@@ -180,8 +181,7 @@ Content-Type: application/json
       ],
     )}
     <p>
-      ۴۰۱ و ۴۰۳ در این نسخه استفاده نمی‌شوند، چون احراز هویت و سطح دسترسی وجود ندارد. ۴۲۲ نیز هرچند در
-      نقشه کدهای فیلتر تعریف شده، هیچ Endpointی آن را برنمی‌گرداند.
+      ۴۰۱ یعنی توکن معتبر نیست یا ارسال نشده است. برای ۴۰۳ مجوز کاربر را بررسی کنید. در ۴۰۹ ابتدا پرونده و موجودی را دوباره بخوانید.
     </p>
 
     <h2 id="validation">Validationها و رفتار ورودی</h2>
@@ -202,7 +202,7 @@ Content-Type: application/json
       <li>پارامترها در URL و به‌صورت <code dir="ltr">?key=value</code> ارسال می‌شوند؛ هیچ Endpointای Query را در Body نمی‌پذیرد.</li>
       <li><code dir="ltr">isActive</code> فقط مقادیر رشته‌ای <code dir="ltr">true</code> یا <code dir="ltr">false</code> را می‌پذیرد. مقدار خالی (<code dir="ltr">?isActive=</code>) به‌معنای «بدون فیلتر» است.</li>
       <li><code dir="ltr">search</code> جستجوی جزئی و غیرحساس به بزرگی/کوچکی حروف است (در سرویس از <code dir="ltr">ILIKE</code> استفاده می‌شود) و حداکثر طول آن به همان فیلد DTO محدود است.</li>
-      <li>هیچ پارامتر <code dir="ltr">sort</code>، <code dir="ltr">order</code> یا <code dir="ltr">fields</code> وجود ندارد؛ ترتیب هر فهرست در Backend ثابت است.</li>
+      <li>در فهرست‌های operations از sort=asc یا sort=desc استفاده کنید. ترتیب فهرست‌های قبلی ثابت است.</li>
       <li>هیچ پارامتر جستجوی سراسری یا فیلتر بازه عددی وجود ندارد؛ فقط فیلترهای مستندشده در هر گروه.</li>
     </ul>
 
@@ -383,10 +383,10 @@ Content-Type: application/json
 
     <h2 id="headers-cors">Headerها و CORS</h2>
     <ul>
-      <li>Header اجباری سفارشی وجود ندارد؛ فقط <code dir="ltr">Content-Type: application/json</code> برای درخواست نوشتنی لازم است.</li>
+      <li>در نوشتن داده از JSON و برای پیش‌نمایش Excel از multipart/form-data همراه توکن استفاده کنید.</li>
       <li>پاسخ‌ها با <code dir="ltr">Content-Type: application/json; charset=utf-8</code> برمی‌گردند.</li>
       <li>CORS از متغیر <code dir="ltr">CORS_ORIGIN</code> خوانده می‌شود؛ مقدار <code dir="ltr">*</code> همه Originها را می‌پذیرد و مقدار دارای کاما فقط Originهای فهرست‌شده را.</li>
-      <li>Cookie یا Credential در قرارداد API وجود ندارد؛ تنظیمات CORS هم برای Credential پیکربندی نشده است.</li>
+      <li>توکن Bearer در هدر ارسال می‌شود. کوکی ورود وجود ندارد.</li>
     </ul>
 
     <h2 id="frontend-checklist">چک‌لیست لایه ارتباطی Frontend</h2>

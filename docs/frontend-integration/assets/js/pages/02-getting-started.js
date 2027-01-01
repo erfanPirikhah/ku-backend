@@ -177,7 +177,7 @@ npm run start:dev`,
       به‌تنهایی Container در حال اجرا را تغییر نمی‌دهد.
     </p>
     <ul>
-      <li>درخواست‌ها به احراز هویت نیاز ندارند؛ هیچ Header توکن یا Cookie وجود ندارد.</li>
+      <li>در مسیرهای کسب‌وکار هدر <code dir="ltr">Authorization: Bearer &lt;token&gt;</code> لازم است. Health و Swagger عمومی‌اند. برای راه‌اندازی اولیه، KUREBAN_ADMIN_TOKEN را با یک مقدار تصادفی ۶۴ کاراکتری هگز در محیط سرور تنظیم کنید. این کلید را به مرورگر نفرستید.</li>
       <li>نوع محتوا در درخواست‌های دارای Body باید <code dir="ltr">application/json</code> باشد.</li>
       <li>پاسخ‌ها JSON هستند و ساختار یکسان <code dir="ltr">{ success, data }</code> یا <code dir="ltr">{ success, error, timestamp, path }</code> دارند.</li>
     </ul>

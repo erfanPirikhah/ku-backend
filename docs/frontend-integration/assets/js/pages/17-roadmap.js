@@ -6,6 +6,7 @@ KD.page({
   summary:
     'ترتیب پیشنهادی پیاده‌سازی بر اساس وابستگی واقعی داده‌ها: ابتدا زیرساخت ارتباطی، سپس دسته‌بندی، ماده، بچ و انبار/آنالیز، و در ادامه پیکربندی عناصر، گرید، محدوده، کوره و پارامتر.',
   html: `
+    <p>پیش از اتصال صفحات، هدر Bearer و خطاهای دسترسی را پیاده کنید. پس از داده‌های پایه، <a href="#/operations">جریان محصول، سفر، ذوب و گزارش</a> را طبق ترتیب عملیات اضافه کنید.</p>
     <h2 id="roadmap-principles">اصول ترتیب‌دهی</h2>
     <ul>
       <li><strong>وابستگی داده:</strong> هر صفحه فقط وقتی معنا دارد که داده پیش‌نیاز آن قابل ساخت باشد. دسته‌بندی قبل از ماده، ماده قبل از بچ، بچ قبل از آنالیز و انبار.</li>
@@ -326,8 +327,8 @@ KD.page({
       <label class="check-item"><input type="checkbox" data-check="qa-errors" /><span>همه کدهای خطای مستندشده پیام فارسی و مسیر بازیابی دارند</span></label>
       <label class="check-item"><input type="checkbox" data-check="qa-empty" /><span>حالت خالی همه فهرست‌ها طراحی شده است</span></label>
       <label class="check-item"><input type="checkbox" data-check="qa-mobile" /><span>صفحه‌های اصلی در موبایل و دسکتاپ بررسی شده‌اند</span></label>
-      <label class="check-item"><input type="checkbox" data-check="qa-no-auth" /><span>تیم می‌داند API فعلی احراز هویت ندارد و نباید صفحه ورود بسازد</span></label>
-      <label class="check-item"><input type="checkbox" data-check="qa-scope" /><span>هیچ قابلیت Stage 4 (ذوب/محاسبه/کوانتومتر) وارد UI نشده است</span></label>
+      <label class="check-item"><input type="checkbox" data-check="qa-bearer" /><span>توکن کاربر و خطاهای ۴۰۱ و ۴۰۳ تست شده‌اند.</span></label>
+      <label class="check-item"><input type="checkbox" data-check="qa-melt" /><span>در وضعیت BLOCKED امکان صدور دستور وجود ندارد. جزئیات در <a href="#/operations">گردش ذوب</a> آمده است.</span></label>
     </div>
   `,
 });
