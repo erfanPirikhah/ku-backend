@@ -33,11 +33,12 @@ import { z } from 'zod';
 import { Access, Actor, requirePermission } from './access';
 import { input, id, str, date } from './contracts';
 import { Session, check } from './session';
+import { requestSchema } from './swagger-examples';
 import { Workflow } from './workflow';
 import { workbook } from './workbook';
 import { ApiErrorResponseDto } from '../../common/swagger/api-response.dto';
 
-function endpoint(permission: string, summary: string, schema?: z.ZodType, read = false) {
+function endpoint(permission: string, summary: string, schema?: keyof typeof input, read = false) {
   const row = { type: 'object', additionalProperties: true } as const;
   const event = {
     type: 'object',
@@ -96,7 +97,7 @@ function endpoint(permission: string, summary: string, schema?: z.ZodType, read 
   if (schema)
     decorators.push(
       ApiBody({
-        schema: z.toJSONSchema(schema, { target: 'openapi-3.0', unrepresentable: 'any' }) as any,
+        schema: requestSchema(schema) as any,
       }),
     );
   return applyDecorators(...decorators);
@@ -229,7 +230,7 @@ const paging = z.strictObject({
 export class OperationsController {
   constructor(private service: Operations) {}
   @Post('melts/:id/rebase')
-  @endpoint('product.approve', 'Melt target revision adoption with fresh sampling', input.rebase)
+  @endpoint('product.approve', 'Melt target revision adoption with fresh sampling', 'rebase')
   rebase(
     @Req() req: { actor: Actor },
     @Param('id', ParseUUIDPipe) uuid: string,
@@ -239,13 +240,13 @@ export class OperationsController {
     return this.service.onMelt(req.actor, 'product.approve', uuid, (w) => w.rebase(b.reason));
   }
   @Post('batches/sample')
-  @endpoint('batch.approve', 'Record batch laboratory sample', input.batchSample)
+  @endpoint('batch.approve', 'Record batch laboratory sample', 'batchSample')
   recordSample(@Req() req: { actor: Actor }, @Body() value: unknown) {
     const b = parse(input.batchSample, value);
     return this.service.run(req.actor, 'batch.approve', (s) => s.batchSample(b));
   }
   @Post('trips/inspection')
-  @endpoint('furnace.configure', 'Record lining wear and effective capacity', input.inspection)
+  @endpoint('furnace.configure', 'Record lining wear and effective capacity', 'inspection')
   inspect(@Req() req: { actor: Actor }, @Body() value: unknown) {
     const b = parse(input.inspection, value);
     return this.service.run(req.actor, 'furnace.configure', (s) =>
@@ -258,7 +259,7 @@ export class OperationsController {
     );
   }
   @Post('products/amend')
-  @endpoint('product.manage', 'Amend product or deactivate', input.amend)
+  @endpoint('product.manage', 'Amend product or deactivate', 'amend')
   amend(@Req() req: { actor: Actor }, @Body() value: unknown) {
     const b = parse(input.amend, value);
     return this.service.run(req.actor, 'product.manage', (s) =>
@@ -272,7 +273,7 @@ export class OperationsController {
     );
   }
   @Post('melts/:id/resolve')
-  @endpoint('production.approve', 'Melt alert resolution', input.resolve)
+  @endpoint('production.approve', 'Melt alert resolution', 'resolve')
   resolve(
     @Req() req: { actor: Actor },
     @Param('id', ParseUUIDPipe) uuid: string,
@@ -289,7 +290,7 @@ export class OperationsController {
     });
   }
   @Post('melts/:id/acknowledge')
-  @endpoint('report.read', 'Melt notification receipt', input.acknowledge)
+  @endpoint('report.read', 'Melt notification receipt', 'acknowledge')
   acknowledge(
     @Req() req: { actor: Actor },
     @Param('id', ParseUUIDPipe) uuid: string,
@@ -318,7 +319,7 @@ export class OperationsController {
     });
   }
   @Post('roles')
-  @endpoint('access.manage', 'roles', input.role)
+  @endpoint('access.manage', 'roles', 'role')
   role(@Req() req: { actor: Actor }, @Body() value: unknown) {
     const b = parse(input.role, value);
     return this.service.run(req.actor, 'access.manage', (s) =>
@@ -330,13 +331,13 @@ export class OperationsController {
     );
   }
   @Post('users')
-  @endpoint('access.manage', 'users', input.user)
+  @endpoint('access.manage', 'users', 'user')
   user(@Req() req: { actor: Actor }, @Body() value: unknown) {
     const b = parse(input.user, value);
     return this.service.run(req.actor, 'access.manage', (s) => s.user(b));
   }
   @Post('products')
-  @endpoint('product.manage', 'products', input.product)
+  @endpoint('product.manage', 'products', 'product')
   product(@Req() req: { actor: Actor }, @Body() value: unknown) {
     const b = parse(input.product, value);
     return this.service.run(req.actor, 'product.manage', (s) =>
@@ -351,7 +352,7 @@ export class OperationsController {
     );
   }
   @Post('devices')
-  @endpoint('furnace.configure', 'devices', input.device)
+  @endpoint('furnace.configure', 'devices', 'device')
   device(@Req() req: { actor: Actor }, @Body() value: unknown) {
     const b = parse(input.device, value);
     return this.service.run(req.actor, 'furnace.configure', (s) =>
@@ -365,67 +366,67 @@ export class OperationsController {
     );
   }
   @Post('revisions/standard')
-  @endpoint('grade.configure', 'Publish version of standard', input.standard)
+  @endpoint('grade.configure', 'Publish version of standard', 'standard')
   standard(@Req() req: { actor: Actor }, @Body() value: unknown) {
     const b = parse(input.standard, value);
     return this.service.run(req.actor, 'grade.configure', (s) => s.revise('standard', b));
   }
   @Post('revisions/target')
-  @endpoint('product.approve', 'Publish version of target', input.target)
+  @endpoint('product.approve', 'Publish version of target', 'target')
   target(@Req() req: { actor: Actor }, @Body() value: unknown) {
     const b = parse(input.target, value);
     return this.service.run(req.actor, 'product.approve', (s) => s.revise('target', b));
   }
   @Post('revisions/policy')
-  @endpoint('material.configure', 'Publish version of policy', input.policy)
+  @endpoint('material.configure', 'Publish version of policy', 'policy')
   policy(@Req() req: { actor: Actor }, @Body() value: unknown) {
     const b = parse(input.policy, value);
     return this.service.run(req.actor, 'material.configure', (s) => s.revise('policy', b));
   }
   @Post('revisions/equipment')
-  @endpoint('furnace.configure', 'Publish version of equipment', input.equipment)
+  @endpoint('furnace.configure', 'Publish version of equipment', 'equipment')
   equipment(@Req() req: { actor: Actor }, @Body() value: unknown) {
     const b = parse(input.equipment, value);
     return this.service.run(req.actor, 'furnace.configure', (s) => s.revise('equipment', b));
   }
   @Post('revisions/model')
-  @endpoint('model.approve', 'Publish version of model', input.model)
+  @endpoint('model.approve', 'Publish version of model', 'model')
   model(@Req() req: { actor: Actor }, @Body() value: unknown) {
     const b = parse(input.model, value);
     return this.service.run(req.actor, 'model.approve', (s) => s.revise('model', b));
   }
   @Post('revisions/rule')
-  @endpoint('model.approve', 'Publish version of rule', input.rule)
+  @endpoint('model.approve', 'Publish version of rule', 'rule')
   rule(@Req() req: { actor: Actor }, @Body() value: unknown) {
     const b = parse(input.rule, value);
     return this.service.run(req.actor, 'model.approve', (s) => s.revise('rule', b));
   }
   @Post('revisions/qc')
-  @endpoint('batch.approve', 'Publish version of qc', input.qc)
+  @endpoint('batch.approve', 'Publish version of qc', 'qc')
   qc(@Req() req: { actor: Actor }, @Body() value: unknown) {
     const b = parse(input.qc, value);
     return this.service.run(req.actor, 'batch.approve', (s) => s.revise('qc', b));
   }
   @Post('trips')
-  @endpoint('trip.manage', 'trips', input.trip)
+  @endpoint('trip.manage', 'trips', 'trip')
   trip(@Req() req: { actor: Actor }, @Body() value: unknown) {
     const b = parse(input.trip, value);
     return this.service.run(req.actor, 'trip.manage', (s) => s.openTrip(b));
   }
   @Post('trips/close')
-  @endpoint('trip.manage', 'trips/close', input.close)
+  @endpoint('trip.manage', 'trips/close', 'close')
   close(@Req() req: { actor: Actor }, @Body() value: unknown) {
     const b = parse(input.close, value);
     return this.service.run(req.actor, 'trip.manage', (s) => s.closeTrip(b.tripId));
   }
   @Post('melts')
-  @endpoint('melt.create', 'melts', input.melt)
+  @endpoint('melt.create', 'melts', 'melt')
   melt(@Req() req: { actor: Actor }, @Body() value: unknown) {
     const b = parse(input.melt, value);
     return this.service.run(req.actor, 'melt.create', (s) => s.create(b));
   }
   @Post('melts/:id/transition')
-  @endpoint('melt.manage', 'Melt transition', input.transition)
+  @endpoint('melt.manage', 'Melt transition', 'transition')
   transition(
     @Req() req: { actor: Actor },
     @Body() value: unknown,
@@ -435,7 +436,7 @@ export class OperationsController {
     return this.service.onMelt(req.actor, 'melt.manage', uuid, (w) => w.transition(b));
   }
   @Post('melts/:id/calculation')
-  @endpoint('melt.calculate', 'Melt calculation', input.calculation)
+  @endpoint('melt.calculate', 'Melt calculation', 'calculation')
   calculation(
     @Req() req: { actor: Actor },
     @Body() value: unknown,
@@ -445,7 +446,7 @@ export class OperationsController {
     return this.service.onMelt(req.actor, 'melt.calculate', uuid, (w) => w.calculate(b));
   }
   @Post('melts/:id/override')
-  @endpoint('production.override', 'Melt override', input.override)
+  @endpoint('production.override', 'Melt override', 'override')
   override(
     @Req() req: { actor: Actor },
     @Body() value: unknown,
@@ -455,7 +456,7 @@ export class OperationsController {
     return this.service.onMelt(req.actor, 'production.override', uuid, (w) => w.override(b));
   }
   @Post('melts/:id/decision')
-  @endpoint('instruction.manage', 'Melt decision', input.decision)
+  @endpoint('instruction.manage', 'Melt decision', 'decision')
   decision(
     @Req() req: { actor: Actor },
     @Body() value: unknown,
@@ -465,7 +466,7 @@ export class OperationsController {
     return this.service.onMelt(req.actor, 'instruction.manage', uuid, (w) => w.decision(b));
   }
   @Post('melts/:id/execute')
-  @endpoint('inventory.consume', 'Melt execute', input.execute)
+  @endpoint('inventory.consume', 'Melt execute', 'execute')
   execute(
     @Req() req: { actor: Actor },
     @Body() value: unknown,
@@ -475,7 +476,7 @@ export class OperationsController {
     return this.service.onMelt(req.actor, 'inventory.consume', uuid, (w) => w.execute(b));
   }
   @Post('melts/:id/weight')
-  @endpoint('weight.record', 'Melt weight', input.weight)
+  @endpoint('weight.record', 'Melt weight', 'weight')
   weight(
     @Req() req: { actor: Actor },
     @Body() value: unknown,
@@ -485,7 +486,7 @@ export class OperationsController {
     return this.service.onMelt(req.actor, 'weight.record', uuid, (w) => w.reading('weight', b));
   }
   @Post('melts/:id/analysis')
-  @endpoint('device.ingest', 'Melt analysis', input.analysis)
+  @endpoint('device.ingest', 'Melt analysis', 'analysis')
   analysis(
     @Req() req: { actor: Actor },
     @Body() value: unknown,
@@ -495,7 +496,7 @@ export class OperationsController {
     return this.service.onMelt(req.actor, 'device.ingest', uuid, (w) => w.reading('analysis', b));
   }
   @Post('melts/:id/confirm')
-  @endpoint('analysis.import', 'Melt confirm', input.confirm)
+  @endpoint('analysis.import', 'Melt confirm', 'confirm')
   confirm(
     @Req() req: { actor: Actor },
     @Body() value: unknown,
@@ -513,9 +514,9 @@ export class OperationsController {
       required: ['file'],
       properties: {
         file: { type: 'string', format: 'binary' },
-        sheet: { type: 'string' },
-        symbolHeader: { type: 'string' },
-        valueHeader: { type: 'string' },
+        sheet: { type: 'string', example: 'Results' },
+        symbolHeader: { type: 'string', example: 'Symbol' },
+        valueHeader: { type: 'string', example: 'Value' },
       },
     },
   })
